@@ -1,0 +1,361 @@
+---
+title: Multi-Environment Configuration
+description: Managing dev, staging, and production configurations with cfgx
+---
+
+cfgx provides flexible patterns for managing configuration across multiple environments (development, staging, production) while minimizing duplication and maintaining type safety.
+
+## Recommended Patterns
+
+### Pattern 1: Separate TOML Files per Environment
+
+Maintain separate configuration files for each environment:
+
+```
+config/
+├── config.dev.toml
+├── config.staging.toml
+└── config.prod.toml
+```
+
+**config.dev.toml:**
+```toml
+[server]
+addr = ":8080"
+debug = true
+timeout = "30s"
+
+[database]
+dsn = "postgresql://localhost/dev"
+max_conns = 10
+timeout = "5s"
+
+[logging]
+level = "debug"
+format = "json"
+```
+
+**config.prod.toml:**
+```toml
+[server]
+addr = ":443"
+tls_enabled = true
+timeout = "30s"
+
+[database]
+dsn = "postgresql://prod-db/production"
+max_conns = 100
+timeout = "10s"
+
+[logging]
+level = "info"
+format = "json"
+
+[monitoring]
+enabled = true
+interval = "60s"
+```
+
+<Steps>
+  <Step title="Generate environment-specific code">
+    Use build tags or separate generation commands:
+    
+    ```bash
+    # Development
+    cfgx generate --in config/config.dev.toml --out config/config.go
+    
+    # Production
+    cfgx generate --in config/config.prod.toml --out config/config.go
+    ```
+  </Step>
+
+  <Step title="Automate with build scripts">
+    Use environment variables or Makefile targets:
+    
+    ```makefile
+    # Makefile
+    ENV ?= dev
+    
+    generate-config:
+    	go run github.com/gomantics/cfgx/cmd/cfgx@latest generate \
+    		--in config/config.$(ENV).toml \
+    		--out config/config.go
+    
+    build-dev: ENV=dev
+    build-dev: generate-config
+    	go build -o app .
+    
+    build-prod: ENV=prod
+    build-prod: generate-config
+    	go build -o app .
+    ```
+    
+    Build for specific environments:
+    ```bash
+    make build-dev
+    make build-prod
+    ```
+  </Step>
+</Steps>
+
+### Pattern 2: Base + Environment Overrides (Coming Soon)
+
+<Note>
+The `merge` command is coming in a future release. See [ROADMAP.md](https://github.com/gomantics/cfgx/blob/main/ROADMAP.md) for details.
+</Note>
+
+Reduce duplication by maintaining a base configuration with environment-specific overrides:
+
+```
+config/
+├── config.base.toml      # Common settings
+├── config.dev.toml       # Dev-specific overrides
+├── config.staging.toml   # Staging overrides
+└── config.prod.toml      # Prod overrides
+```
+
+**config.base.toml:**
+```toml
+[server]
+timeout = "30s"
+read_timeout = "15s"
+write_timeout = "15s"
+
+[database]
+conn_max_lifetime = "5m"
+
+[logging]
+format = "json"
+```
+
+**config.prod.toml:**
+```toml
+# Only production-specific overrides
+[server]
+addr = ":443"
+tls_enabled = true
+
+[database]
+dsn = "postgresql://prod-db/production"
+max_conns = 100
+
+[logging]
+level = "info"
+```
+
+Once the `merge` command is available:
+
+```bash
+# Merge base + environment and generate
+cfgx merge config.base.toml config.prod.toml --out merged.toml
+cfgx generate --in merged.toml --out config/config.go
+
+# Or pipe in one step
+cfgx merge config.base.toml config.prod.toml | \
+  cfgx generate --in - --out config/config.go
+```
+
+### Pattern 3: Runtime Environment Variable Overrides
+
+Use getter mode for containerized deployments where configuration changes at runtime:
+
+<Steps>
+  <Step title="Generate with getter mode">
+    ```bash
+    cfgx generate --in config.toml --out config/config.go --mode getter
+    ```
+    
+    This generates getter methods that check environment variables:
+    ```go
+    // GetAddr checks SERVER_ADDR env var, falls back to default
+    func (c ServerConfig) GetAddr() string {
+        if v := os.Getenv("SERVER_ADDR"); v != "" {
+            return v
+        }
+        return c.Addr
+    }
+    ```
+  </Step>
+
+  <Step title="Use getters in your application">
+    ```go
+    package main
+    
+    import (
+        "net/http"
+        "yourmodule/config"
+    )
+    
+    func main() {
+        // Uses environment variables if set, otherwise defaults
+        server := &http.Server{
+            Addr:         config.Server.GetAddr(),
+            ReadTimeout:  config.Server.GetReadTimeout(),
+            WriteTimeout: config.Server.GetWriteTimeout(),
+        }
+        
+        server.ListenAndServe()
+    }
+    ```
+  </Step>
+
+  <Step title="Override at runtime">
+    Set environment variables to override configuration:
+    
+    ```bash
+    # Development
+    SERVER_ADDR=":8080" DATABASE_DSN="postgres://localhost/dev" ./app
+    
+    # Production (Docker)
+    docker run -e SERVER_ADDR=":443" -e DATABASE_DSN="$PROD_DB" myapp
+    ```
+  </Step>
+</Steps>
+
+### Pattern 4: Build-time Environment Variables
+
+For static mode, apply environment variable overrides at build time:
+
+<Steps>
+  <Step title="Set environment variables before generation">
+    ```bash
+    # Set environment-specific values
+    export SERVER_ADDR=":443"
+    export DATABASE_DSN="postgresql://prod-db/production"
+    export LOGGING_LEVEL="info"
+    
+    # Generate with environment overrides applied
+    cfgx generate --in config.toml --out config/config.go
+    ```
+    
+    cfgx automatically applies environment variables that match the config structure:
+    - `SERVER_ADDR` overrides `server.addr`
+    - `DATABASE_DSN` overrides `database.dsn`
+    - `LOGGING_LEVEL` overrides `logging.level`
+  </Step>
+
+  <Step title="Automate with CI/CD">
+    Use build scripts to set environment-specific values:
+    
+    ```bash
+    #!/bin/bash
+    # build-prod.sh
+    
+    export SERVER_ADDR=":443"
+    export DATABASE_DSN="$PROD_DATABASE_URL"
+    export LOGGING_LEVEL="info"
+    
+    cfgx generate --in config.toml --out config/config.go
+    go build -o app .
+    ```
+  </Step>
+</Steps>
+
+## Comparing TOML Files
+
+Use the `diff` command to compare configuration files across environments:
+
+```bash
+# Compare dev and prod configurations
+cfgx diff config.dev.toml config.prod.toml
+```
+
+Output shows differences:
+```
+Key                      Dev Value              Prod Value
+---                      ---------              ----------
+server.addr              ":8080"                ":443"
+server.tls_enabled       false                  true
+database.dsn             "postgres://...dev"    "postgres://...prod"
+database.max_conns       10                     100
+logging.level            "debug"                "info"
+monitoring.enabled       false                  true
+```
+
+See [CLI Reference - diff](/cli/diff) for more options.
+
+## Container Deployments
+
+For Docker and Kubernetes deployments:
+
+### Dockerfile Example
+
+```dockerfile
+FROM golang:1.21 AS builder
+
+WORKDIR /app
+COPY . .
+
+# Install cfgx
+RUN go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+# Generate with getter mode for runtime flexibility
+RUN cfgx generate --in config.toml --out config/config.go --mode getter
+
+# Build application
+RUN go build -o app .
+
+FROM alpine:latest
+COPY --from=builder /app/app /app
+
+# Configuration via environment variables
+ENV SERVER_ADDR=":8080"
+ENV DATABASE_DSN=""
+ENV LOGGING_LEVEL="info"
+
+CMD ["/app"]
+```
+
+### Kubernetes ConfigMap
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  SERVER_ADDR: ":8080"
+  DATABASE_DSN: "postgresql://db-service/production"
+  LOGGING_LEVEL: "info"
+  CACHE_TTL: "1h"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  template:
+    spec:
+      containers:
+      - name: app
+        image: myapp:latest
+        envFrom:
+        - configMapRef:
+            name: app-config
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use separate files" icon="files">
+    Maintain separate TOML files per environment for clarity and version control
+  </Card>
+  
+  <Card title="Keep secrets out" icon="lock">
+    Never commit secrets to TOML files. Use environment variables or secret managers
+  </Card>
+  
+  <Card title="Version control all configs" icon="code-branch">
+    Track all environment configs in git for audit trail and rollback capability
+  </Card>
+  
+  <Card title="Choose the right mode" icon="toggle-on">
+    Use static mode for production performance, getter mode for dev flexibility
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+- Learn about [Generation Modes](/concepts/generation-modes) in detail
+- Explore [Build Pipeline Integration](/guides/integration)
+- See [CLI Reference](/cli/generate) for all options

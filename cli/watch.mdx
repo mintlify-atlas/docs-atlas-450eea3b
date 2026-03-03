@@ -1,0 +1,279 @@
+---
+title: 'cfgx watch'
+description: 'Watch TOML files and automatically regenerate Go code on changes'
+---
+
+## Overview
+
+The `watch` command monitors your TOML configuration file and automatically regenerates Go code whenever the file changes. This is useful during development to keep your generated code in sync with configuration changes.
+
+```bash
+cfgx watch --in config.toml --out config/config.go
+```
+
+The command will:
+1. Generate code immediately on startup
+2. Watch the input file for changes
+3. Automatically regenerate when changes are detected
+4. Continue running until interrupted with Ctrl+C
+
+## Flags
+
+<ParamField path="--in" type="string" default="config.toml">
+  Input TOML configuration file to watch
+  
+  Can be specified with short flag `-i`
+</ParamField>
+
+<ParamField path="--out" type="string" required>
+  Output Go file path where generated code will be written
+  
+  Can be specified with short flag `-o`
+  
+  **This flag is required.**
+</ParamField>
+
+<ParamField path="--pkg" type="string">
+  Package name for the generated Go code
+  
+  Can be specified with short flag `-p`
+  
+  **Default behavior:** Inferred from output path or defaults to `config`
+</ParamField>
+
+<ParamField path="--mode" type="string" default="static">
+  Generation mode: `static` or `getter`
+  
+  See [Generation Modes](/concepts/generation-modes) for details.
+</ParamField>
+
+<ParamField path="--no-env" type="boolean" default="false">
+  Disable environment variable override support in generated code
+</ParamField>
+
+<ParamField path="--max-file-size" type="string" default="1MB">
+  Maximum file size for `file:` reference expansion
+  
+  Accepts: `512KB`, `1MB`, `10MB`, `1GB`, etc.
+</ParamField>
+
+<ParamField path="--debounce" type="integer" default="100">
+  Debounce delay in milliseconds
+  
+  When the file changes rapidly (e.g., during save), this delay prevents multiple regenerations. The code is regenerated only after the file stops changing for this duration.
+  
+  **Examples:**
+  - `--debounce 100` (default) - Wait 100ms after last change
+  - `--debounce 500` - Wait 500ms for slower editors
+  - `--debounce 50` - More responsive but may regenerate more often
+</ParamField>
+
+## Examples
+
+### Basic watch
+
+Watch and auto-regenerate on changes:
+
+```bash
+cfgx watch --in config.toml --out config/config.go
+```
+
+Output:
+```
+Generating config/config.go...
+✓ Generated config/config.go
+
+Watching config.toml for changes (Ctrl+C to stop)...
+```
+
+When you edit `config.toml`, you'll see:
+```
+[14:23:45] Change detected, regenerating...
+✓ Generated config/config.go
+```
+
+### Custom debounce interval
+
+Use a longer debounce for editors that save frequently:
+
+```bash
+cfgx watch --in config.toml --out config.go --debounce 200
+```
+
+This waits 200ms after the last file change before regenerating.
+
+### Watch with getter mode
+
+Watch and generate code with runtime environment variable support:
+
+```bash
+cfgx watch --in config.toml --out config.go --mode getter
+```
+
+### Watch with custom package
+
+```bash
+cfgx watch --in app.toml --out internal/config/app.go --pkg config
+```
+
+## Behavior
+
+### File events
+
+The watch command responds to these file system events:
+
+- **Write/Modify** - File content changed → Regenerate after debounce delay
+- **Create** - File created (after deletion) → Resume watching and regenerate
+- **Remove** - File deleted → Wait for recreation
+
+### Debouncing
+
+The debounce mechanism prevents rapid regeneration:
+
+1. File change detected
+2. Timer starts (default: 100ms)
+3. If another change occurs, timer resets
+4. When timer expires without new changes, regeneration runs
+
+This is especially useful with editors that:
+- Save multiple times during autosave
+- Create temporary files during save
+- Modify file permissions after writing
+
+### Error handling
+
+If regeneration fails (e.g., TOML syntax error), watch continues running:
+
+```
+[14:25:10] Change detected, regenerating...
+✗ Error: failed to parse TOML: line 8: expected key but got ']'
+```
+
+Fix the error in your TOML file, save again, and regeneration will succeed:
+
+```
+[14:25:15] Change detected, regenerating...
+✓ Generated config/config.go
+```
+
+### File recreation
+
+Some editors delete and recreate files during save. The watch command detects this:
+
+```
+File removed, waiting for recreation...
+File recreated, watching again...
+```
+
+Watching resumes automatically.
+
+## Stopping Watch
+
+Press **Ctrl+C** to stop watching:
+
+```
+^C
+Stopping watch...
+```
+
+Any pending debounce timers are cancelled immediately.
+
+## Editor Integration
+
+### VS Code Task
+
+Add to `.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Watch Config",
+      "type": "shell",
+      "command": "cfgx watch --in config.toml --out config/config.go",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ]
+}
+```
+
+Run with: **Terminal → Run Task → Watch Config**
+
+### Make target
+
+Add to `Makefile`:
+
+```makefile
+.PHONY: watch-config
+watch-config:
+	cfgx watch --in config.toml --out config/config.go
+```
+
+Run with: `make watch-config`
+
+## Comparison with generate
+
+| Feature | `generate` | `watch` |
+|---------|-----------|--------|
+| Generates code once | ✓ | ✓ (on startup) |
+| Exits after generation | ✓ | ✗ |
+| Watches for changes | ✗ | ✓ |
+| Debouncing | N/A | ✓ |
+| Use in CI/CD | ✓ | ✗ |
+| Use during development | ✓ | ✓ (recommended) |
+
+**Recommendation:** Use `watch` during development and `generate` in build scripts.
+
+## Error Messages
+
+### Missing required flag
+
+```
+Error: --out flag is required
+```
+
+**Solution:** Provide the `--out` flag.
+
+### Invalid mode
+
+```
+Error: invalid --mode value "invalid": must be 'static' or 'getter'
+```
+
+**Solution:** Use `--mode static` or `--mode getter`.
+
+### Cannot create watcher
+
+```
+Error: failed to create watcher: ...
+```
+
+**Solution:** Ensure the file system supports file watching and you have adequate system resources.
+
+### Cannot watch file
+
+```
+Error: failed to watch /path/to/config.toml: no such file or directory
+```
+
+**Solution:** Ensure the input file exists before starting watch mode.
+
+## Next Steps
+
+<Card title="Generate Command" icon="bolt" href="/cli/generate">
+  Learn about one-time code generation for build scripts
+</Card>
+
+<Card title="Development Workflow" icon="laptop-code" href="/guides/integration">
+  Set up an efficient development workflow with cfgx watch
+</Card>
+
+<Card title="Flags Reference" icon="flag" href="/cli/flags">
+  Complete reference for all command-line flags
+</Card>

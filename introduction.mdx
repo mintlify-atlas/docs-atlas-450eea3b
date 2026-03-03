@@ -1,0 +1,110 @@
+---
+title: Introduction
+description: Type-safe configuration code generation for Go
+---
+
+## What is cfgx?
+
+cfgx is a build-time configuration tool that generates type-safe Go code from TOML files. Define your configuration once in TOML, and cfgx generates strongly-typed Go structs with zero runtime dependencies.
+
+Instead of parsing configuration at runtime with reflection and error-prone type assertions, cfgx bakes your configuration directly into your compiled binary at build time.
+
+## Why cfgx?
+
+Traditional configuration libraries parse files at runtime, introducing overhead, complexity, and potential failures in production. cfgx takes a different approach: your configuration becomes native Go code at build time.
+
+**From this:**
+
+```toml
+[server]
+addr = ":8080"
+timeout = "30s"
+```
+
+**To this:**
+
+```go
+var Server = ServerConfig{
+    Addr:    ":8080",
+    Timeout: 30 * time.Second,
+}
+```
+
+No parsing. No reflection. Just pure, compiled Go code.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Zero Runtime Overhead" icon="gauge-high">
+    Configuration is baked into your binary at build time. No parsing, no reflection, no runtime dependencies.
+  </Card>
+  
+  <Card title="Compile-Time Type Safety" icon="shield-check">
+    Catch configuration errors at compile time, not in production. Full IDE support with autocomplete and type checking.
+  </Card>
+  
+  <Card title="Two Generation Modes" icon="code-branch">
+    **Static mode**: Values baked at build time for maximum performance.
+    **Getter mode**: Runtime environment variable overrides for dynamic configuration.
+  </Card>
+  
+  <Card title="File Embedding" icon="file-code">
+    Embed certificates, templates, and other files directly into your binary using the `file:` prefix.
+  </Card>
+  
+  <Card title="Smart Type Conversion" icon="wand-magic-sparkles">
+    Duration strings like `"30s"` become `time.Duration`, file paths become `[]byte`. Automatic and seamless.
+  </Card>
+  
+  <Card title="Multi-Environment Support" icon="layer-group">
+    Generate different configurations for dev, staging, and production from separate TOML files.
+  </Card>
+  
+  <Card title="Nested Structures" icon="sitemap">
+    Unlimited nesting depth, arrays of structs, and complex hierarchies - all strongly typed.
+  </Card>
+  
+  <Card title="Environment Overrides" icon="terminal">
+    Override any configuration value at runtime using environment variables (getter mode).
+  </Card>
+</CardGroup>
+
+## Use Cases
+
+cfgx is perfect for:
+
+- **Microservices** that need fast startup times and minimal dependencies
+- **CLI tools** where configuration should be embedded in the binary
+- **Cloud-native applications** with environment-specific configurations
+- **High-performance services** where runtime parsing overhead matters
+- **Security-sensitive applications** that need to embed secrets or certificates
+
+## How It Works
+
+<Steps>
+  <Step title="Write TOML configuration">
+    Define your configuration in a TOML file with all the settings your application needs.
+  </Step>
+  
+  <Step title="Run cfgx generate">
+    Generate type-safe Go code from your TOML configuration file.
+  </Step>
+  
+  <Step title="Import and use">
+    Import the generated package and access your configuration as native Go variables.
+  </Step>
+</Steps>
+
+The generated code is committed to your repository, so there's no generation step in your CI/CD pipeline - it's just regular Go code that gets compiled with the rest of your application.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install cfgx and get it running in under a minute
+  </Card>
+  
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Follow a hands-on tutorial to generate your first config
+  </Card>
+</CardGroup>

@@ -1,0 +1,237 @@
+---
+title: Basic Usage
+description: Step-by-step guide for getting started with cfgx
+---
+
+This guide walks you through the basic usage patterns of cfgx, from creating your first configuration to using it in your Go application.
+
+## Installation
+
+<Steps>
+  <Step title="Install cfgx">
+    Install the cfgx CLI tool using Go:
+    
+    ```bash
+    go install github.com/gomantics/cfgx/cmd/cfgx@latest
+    ```
+    
+    Verify the installation:
+    
+    ```bash
+    cfgx version
+    ```
+  </Step>
+
+  <Step title="Create your configuration file">
+    Create a TOML configuration file (`config.toml`) with your application settings:
+    
+    ```toml
+    # config.toml
+    name = "myapp"
+    
+    [server]
+    addr = ":8080"
+    timeout = "30s"
+    read_timeout = "15s"
+    debug = true
+    
+    [database]
+    dsn = "postgres://localhost/myapp"
+    max_open_conns = 25
+    max_idle_conns = 5
+    conn_max_lifetime = "5m"
+    ```
+    
+    cfgx supports all TOML types:
+    - **Primitives**: strings, integers, floats, booleans
+    - **Durations**: automatically parsed to `time.Duration` (e.g., "30s", "5m", "2h")
+    - **Arrays**: primitive arrays like `["GET", "POST"]` or `[8080, 8081]`
+    - **Nested tables**: deeply nested configuration structures
+    - **Array of tables**: using `[[section]]` for repeated structures
+  </Step>
+
+  <Step title="Generate Go code">
+    Generate type-safe Go code from your TOML file:
+    
+    ```bash
+    cfgx generate --in config.toml --out config/config.go
+    ```
+    
+    This creates a `config/config.go` file with strongly-typed configuration structs and variables.
+  </Step>
+
+  <Step title="Use the generated configuration">
+    Import and use the generated configuration in your application:
+    
+    ```go
+    package main
+    
+    import (
+        "fmt"
+        "net/http"
+        "time"
+        
+        "yourmodule/config"
+    )
+    
+    func main() {
+        // Access configuration values directly
+        fmt.Printf("Starting %s...\n", config.Name)
+        fmt.Printf("Server address: %s\n", config.Server.Addr)
+        fmt.Printf("Server timeout: %v\n", config.Server.Timeout)
+        
+        // Use in your application logic
+        server := &http.Server{
+            Addr:         config.Server.Addr,
+            ReadTimeout:  config.Server.ReadTimeout,
+            WriteTimeout: config.Server.WriteTimeout,
+        }
+        
+        if err := server.ListenAndServe(); err != nil {
+            panic(err)
+        }
+    }
+    ```
+    
+    The generated code provides:
+    - **Type safety**: Compile-time checking of config access
+    - **Zero runtime overhead**: All values baked at build time
+    - **IDE support**: Full autocomplete and type hints
+  </Step>
+</Steps>
+
+## Common Patterns
+
+### Nested Configuration
+
+For complex applications, organize configuration into nested sections:
+
+```toml
+[app.logging]
+level = "info"
+file = "/var/log/app.log"
+format = "json"
+
+[app.logging.rotation]
+max_size = 100
+max_age = 30
+compress = true
+```
+
+Access nested values with dot notation:
+
+```go
+log.SetLevel(config.App.Logging.Level)
+if config.App.Logging.Rotation.Compress {
+    // Enable log compression
+}
+```
+
+### Custom Package Names
+
+Generate code in a specific package:
+
+```bash
+cfgx generate --in config.toml --out pkg/settings/config.go --pkg settings
+```
+
+### Array of Tables
+
+Define repeated configuration blocks:
+
+```toml
+[[endpoints]]
+path = "/api/v1"
+methods = ["GET", "POST"]
+rate_limit = 100
+
+[[endpoints]]
+path = "/api/v2"
+methods = ["GET", "POST", "PUT", "DELETE"]
+rate_limit = 200
+```
+
+Iterate over the generated slice:
+
+```go
+for _, endpoint := range config.Endpoints {
+    router.HandleFunc(endpoint.Path, handler).Methods(endpoint.Methods...)
+}
+```
+
+### File Embedding
+
+Embed external files directly into your configuration:
+
+```toml
+[server]
+tls_cert = "file:certs/server.crt"
+tls_key = "file:certs/server.key"
+```
+
+The `file:` prefix tells cfgx to read and embed the file contents as `[]byte`:
+
+```go
+// Generated code includes embedded file contents
+tlsCert, err := tls.X509KeyPair(config.Server.TlsCert, config.Server.TlsKey)
+```
+
+Control maximum file size:
+
+```bash
+cfgx generate --in config.toml --out config.go --max-file-size 5MB
+```
+
+## Generation Modes
+
+cfgx supports two generation modes:
+
+### Static Mode (Default)
+
+Values are baked at build time for maximum performance:
+
+```bash
+cfgx generate --in config.toml --out config.go --mode static
+```
+
+Best for:
+- Production deployments
+- Maximum performance (zero runtime overhead)
+- Immutable configuration
+
+### Getter Mode
+
+Generates getter methods with runtime environment variable overrides:
+
+```bash
+cfgx generate --in config.toml --out config.go --mode getter
+```
+
+Access configuration through getter methods:
+
+```go
+addr := config.Server.GetAddr()  // Checks SERVER_ADDR env var first
+```
+
+Best for:
+- Development environments
+- Containerized deployments
+- Dynamic configuration needs
+
+See [Generation Modes](/concepts/generation-modes) for detailed comparison.
+
+## Disabling Environment Variable Overrides
+
+By default, cfgx enables environment variable override support. To disable:
+
+```bash
+cfgx generate --in config.toml --out config.go --no-env
+```
+
+This removes the env var marker comments from generated code.
+
+## Next Steps
+
+- Learn about [Multi-Environment Configuration](/guides/multi-environment)
+- Explore [Programmatic Usage](/guides/programmatic-usage)
+- Set up [Build Pipeline Integration](/guides/integration)

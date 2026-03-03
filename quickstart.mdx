@@ -1,80 +1,334 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart
+description: Generate your first type-safe configuration in 5 minutes
 ---
 
-## Get started in three steps
+This tutorial walks you through creating a simple server configuration, generating type-safe Go code, and using it in your application.
 
-Get your documentation site running locally and make your first customization.
+## Step 1: Create a TOML Configuration
 
-### Step 1: Set up your local environment
+Create a new file called `config.toml` with your server configuration:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+```toml
+# config.toml
+[server]
+addr = ":8080"
+timeout = "30s"
+read_timeout = "15s"
+write_timeout = "15s"
+max_header_bytes = 1048576
+debug = true
 
-### Step 2: Deploy your changes
+[database]
+dsn = "postgres://localhost/myapp"
+max_open_conns = 25
+max_idle_conns = 5
+conn_max_lifetime = "5m"
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+[cache]
+enabled = true
+ttl = "1h"
+max_entries = 10000
+```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+## Step 2: Generate Go Code
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+Generate type-safe Go code from your TOML configuration:
 
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+```bash
+cfgx generate --in config.toml --out config/config.go --pkg config
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+The `--pkg` flag specifies the Go package name for the generated code.
 </Note>
+
+cfgx creates a new file `config/config.go` with strongly-typed structs and variables:
+
+```go
+package config
+
+import "time"
+
+type ServerConfig struct {
+    Addr           string
+    Timeout        time.Duration
+    ReadTimeout    time.Duration
+    WriteTimeout   time.Duration
+    MaxHeaderBytes int64
+    Debug          bool
+}
+
+type DatabaseConfig struct {
+    Dsn             string
+    MaxOpenConns    int64
+    MaxIdleConns    int64
+    ConnMaxLifetime time.Duration
+}
+
+type CacheConfig struct {
+    Enabled    bool
+    Ttl        time.Duration
+    MaxEntries int64
+}
+
+var (
+    Server = ServerConfig{
+        Addr:           ":8080",
+        Timeout:        30 * time.Second,
+        ReadTimeout:    15 * time.Second,
+        WriteTimeout:   15 * time.Second,
+        MaxHeaderBytes: 1048576,
+        Debug:          true,
+    }
+    Database = DatabaseConfig{
+        Dsn:             "postgres://localhost/myapp",
+        MaxOpenConns:    25,
+        MaxIdleConns:    5,
+        ConnMaxLifetime: 5 * time.Minute,
+    }
+    Cache = CacheConfig{
+        Enabled:    true,
+        Ttl:        1 * time.Hour,
+        MaxEntries: 10000,
+    }
+)
+```
+
+## Step 3: Use the Generated Configuration
+
+Now import and use your configuration in your application:
+
+```go main.go
+package main
+
+import (
+    "fmt"
+    "net/http"
+    "time"
+    
+    "yourmodule/config"
+)
+
+func main() {
+    // Access configuration directly - no parsing needed!
+    server := &http.Server{
+        Addr:           config.Server.Addr,
+        ReadTimeout:    config.Server.ReadTimeout,
+        WriteTimeout:   config.Server.WriteTimeout,
+        MaxHeaderBytes: int(config.Server.MaxHeaderBytes),
+    }
+    
+    // Use database configuration
+    fmt.Printf("Connecting to: %s\n", config.Database.Dsn)
+    fmt.Printf("Max connections: %d\n", config.Database.MaxOpenConns)
+    
+    // Use cache settings
+    if config.Cache.Enabled {
+        fmt.Printf("Cache TTL: %v\n", config.Cache.Ttl)
+    }
+    
+    fmt.Printf("Starting server on %s\n", config.Server.Addr)
+    if err := server.ListenAndServe(); err != nil {
+        panic(err)
+    }
+}
+```
+
+<Note>
+Notice there's no configuration parsing, no error handling for type conversions, and full IDE autocomplete support. The configuration is just native Go code.
+</Note>
+
+## Advanced: Nested Configuration
+
+cfgx supports deeply nested structures. Add this to your `config.toml`:
+
+```toml
+[app.logging]
+level = "info"
+file = "/var/log/app.log"
+format = "json"
+
+[app.logging.rotation]
+max_size = 100
+max_age = 30
+compress = true
+```
+
+Regenerate the code:
+
+```bash
+cfgx generate --in config.toml --out config/config.go --pkg config
+```
+
+Access nested configuration:
+
+```go
+fmt.Printf("Log level: %s\n", config.App.Logging.Level)
+fmt.Printf("Log file: %s\n", config.App.Logging.File)
+fmt.Printf("Max log age: %d days\n", config.App.Logging.Rotation.MaxAge)
+```
+
+## Advanced: Array of Tables
+
+TOML array of tables are converted to Go slices:
+
+```toml
+[[endpoints]]
+path = "/api/v1"
+methods = ["GET", "POST"]
+rate_limit = 100
+
+[[endpoints]]
+path = "/api/v2"
+methods = ["GET", "POST", "PUT", "DELETE"]
+rate_limit = 200
+```
+
+Generated code:
+
+```go
+type EndpointsItem struct {
+    Path      string
+    Methods   []string
+    RateLimit int64
+}
+
+var Endpoints = []EndpointsItem{
+    {
+        Path:      "/api/v1",
+        Methods:   []string{"GET", "POST"},
+        RateLimit: 100,
+    },
+    {
+        Path:      "/api/v2",
+        Methods:   []string{"GET", "POST", "PUT", "DELETE"},
+        RateLimit: 200,
+    },
+}
+```
+
+Iterate over the slice:
+
+```go
+for _, endpoint := range config.Endpoints {
+    fmt.Printf("Endpoint %s: %v (rate: %d)\n", 
+        endpoint.Path, 
+        endpoint.Methods, 
+        endpoint.RateLimit)
+}
+```
+
+## Advanced: File Embedding
+
+Embed files directly into your binary using the `file:` prefix:
+
+```toml
+[server]
+cert = "file:certs/server.crt"
+key = "file:certs/server.key"
+```
+
+The files are read at generation time and embedded as `[]byte` in the generated code:
+
+```go
+type ServerConfig struct {
+    Cert []byte
+    Key  []byte
+}
+
+var Server = ServerConfig{
+    Cert: []byte{0x2d, 0x2d, 0x2d, 0x2d, 0x2d, ...},
+    Key:  []byte{0x2d, 0x2d, 0x2d, 0x2d, 0x2d, ...},
+}
+```
+
+Use the embedded files:
+
+```go
+cert, err := tls.X509KeyPair(config.Server.Cert, config.Server.Key)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+<Warning>
+By default, cfgx limits file embedding to 1MB per file. Use `--max-file-size` to increase this limit.
+</Warning>
+
+## Advanced: Environment Variable Overrides
+
+For runtime configuration overrides, use getter mode:
+
+```bash
+cfgx generate --in config.toml --out config/config.go --pkg config --mode getter
+```
+
+This generates getter methods instead of static variables:
+
+```go
+type serverConfig struct{}
+
+func (serverConfig) Addr() string {
+    if v := os.Getenv("CONFIG_SERVER_ADDR"); v != "" {
+        return v
+    }
+    return ":8080"
+}
+
+func (serverConfig) Timeout() time.Duration {
+    if v := os.Getenv("CONFIG_SERVER_TIMEOUT"); v != "" {
+        if d, err := time.ParseDuration(v); err == nil {
+            return d
+        }
+    }
+    return 30 * time.Second
+}
+
+var Server serverConfig
+```
+
+Now you can override at runtime:
+
+```bash
+CONFIG_SERVER_ADDR=":9000" CONFIG_SERVER_TIMEOUT=60s ./myapp
+```
+
+<Note>
+Environment variable names follow the pattern `CONFIG_<SECTION>_<KEY>` with underscores converted to uppercase.
+</Note>
+
+## Commit the Generated Code
+
+The generated code should be committed to your repository:
+
+```bash
+git add config/config.go
+git commit -m "Add generated configuration"
+```
+
+This ensures:
+- No generation step needed in CI/CD
+- Code reviewers can see configuration changes
+- Build times remain fast
+- No runtime dependencies
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Generation Modes" icon="code-branch" href="/concepts/generation-modes">
+    Learn about static vs getter modes
+  </Card>
+  
+  <Card title="File Embedding" icon="file-code" href="/concepts/file-embedding">
+    Embed certificates, templates, and assets
+  </Card>
+  
+  <Card title="Multi-Environment" icon="layer-group" href="/guides/multi-environment">
+    Manage dev, staging, and production configs
+  </Card>
+  
+  <Card title="CLI Reference" icon="terminal" href="/cli/generate">
+    Complete command-line reference
+  </Card>
+</CardGroup>

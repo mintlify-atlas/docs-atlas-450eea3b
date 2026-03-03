@@ -1,0 +1,228 @@
+---
+title: "Generate"
+description: "Generate Go code from TOML data in memory"
+---
+
+## Function Signature
+
+```go
+func Generate(tomlData []byte, packageName string, enableEnv bool) ([]byte, error)
+```
+
+## Description
+
+`Generate` generates Go code from TOML data with the specified package name. This function is useful for programmatic usage where you have the TOML data in memory rather than in a file.
+
+This is a simplified interface that uses default values for advanced options. For full control over all generation options, use [GenerateWithOptions](/api/generate-with-options).
+
+## Parameters
+
+<ParamField path="tomlData" type="[]byte" required>
+  The TOML configuration data as a byte slice.
+</ParamField>
+
+<ParamField path="packageName" type="string" required>
+  The Go package name for the generated code. If empty, defaults to `"config"`.
+</ParamField>
+
+<ParamField path="enableEnv" type="bool" required>
+  Whether to enable environment variable override markers in generated code.
+</ParamField>
+
+## Return Values
+
+Returns:
+- `[]byte`: The generated Go code
+- `error`: An error if generation fails, `nil` on success
+
+## Limitations
+
+<Note>
+This function does not support `file:` references since no input directory is provided. Use [GenerateWithOptions](/api/generate-with-options) for full file embedding support.
+</Note>
+
+## Default Behavior
+
+The `Generate` function uses these default values:
+- **Input directory**: `""` (empty, file embedding disabled)
+- **Max file size**: `DefaultMaxFileSize` (1 MB)
+- **Mode**: `"static"` (build-time values)
+
+## Examples
+
+### Basic Usage
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    tomlData := []byte(`
+[server]
+addr = ":8080"
+timeout = "30s"
+
+[database]
+dsn = "postgres://localhost/myapp"
+max_connections = 25
+`)
+
+    code, err := cfgx.Generate(tomlData, "config", false)
+    if err != nil {
+        log.Fatal(err)
+    }
+    
+    fmt.Println(string(code))
+}
+```
+
+### With Environment Variable Support
+
+```go
+tomlData := []byte(`
+[server]
+addr = ":8080"
+
+[database]
+dsn = "postgres://localhost/myapp"
+`)
+
+code, err := cfgx.Generate(tomlData, "config", true)
+if err != nil {
+    log.Fatal(err)
+}
+
+// Write to file
+err = os.WriteFile("config/config.go", code, 0644)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+### Loading TOML from HTTP
+
+```go
+resp, err := http.Get("https://example.com/config.toml")
+if err != nil {
+    log.Fatal(err)
+}
+defer resp.Body.Close()
+
+tomlData, err := io.ReadAll(resp.Body)
+if err != nil {
+    log.Fatal(err)
+}
+
+code, err := cfgx.Generate(tomlData, "config", false)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+### Dynamic Configuration Generation
+
+```go
+// Template TOML with values to be filled
+template := `
+[server]
+addr = "%s"
+port = %d
+
+[database]
+dsn = "%s"
+`
+
+tomlData := []byte(fmt.Sprintf(
+    template,
+    os.Getenv("SERVER_ADDR"),
+    8080,
+    os.Getenv("DATABASE_DSN"),
+))
+
+code, err := cfgx.Generate(tomlData, "config", true)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+### Inline TOML Data
+
+```go
+const configTOML = `
+name = "myapp"
+version = "1.0.0"
+
+[app.logging]
+level = "info"
+format = "json"
+`
+
+code, err := cfgx.Generate([]byte(configTOML), "config", false)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+## Generated Code Structure
+
+The generated code includes:
+
+1. **Type definitions** - Structs for each configuration section
+2. **Package-level variables** - Pre-initialized configuration values
+3. **Type safety** - All fields are strongly typed based on TOML values
+
+### Example Output
+
+For this input:
+```toml
+[server]
+addr = ":8080"
+timeout = "30s"
+```
+
+Generates:
+```go
+package config
+
+import "time"
+
+type ServerConfig struct {
+    Addr    string
+    Timeout time.Duration
+}
+
+var Server = ServerConfig{
+    Addr:    ":8080",
+    Timeout: 30 * time.Second,
+}
+```
+
+## Error Handling
+
+```go
+code, err := cfgx.Generate(tomlData, "config", false)
+if err != nil {
+    if strings.Contains(err.Error(), "parse") {
+        log.Fatalf("Invalid TOML syntax: %v", err)
+    } else {
+        log.Fatalf("Generation failed: %v", err)
+    }
+}
+```
+
+## Performance Considerations
+
+- Generation is fast and suitable for runtime usage
+- Memory usage is proportional to TOML file size and complexity
+- No external process invocation required
+
+## See Also
+
+- [GenerateFromFile](/api/generate-from-file) - Generate from a TOML file
+- [GenerateWithOptions](/api/generate-with-options) - Generate with full options control
+- [Types](/api/types) - Type definitions and constants

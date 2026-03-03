@@ -1,0 +1,442 @@
+---
+title: Complex Structures
+description: Work with arrays of tables, deep nesting, and multiple data types in your configuration
+---
+
+## Overview
+
+This example demonstrates advanced cfgx features:
+- Arrays of tables (`[[section]]`)
+- Deep nested structures (3+ levels)
+- Multiple array types (strings, integers, floats)
+- Complex type combinations
+
+## Arrays of Tables
+
+Use `[[section]]` in TOML to create arrays of structured data.
+
+<CodeGroup>
+
+```toml config.toml
+[[endpoints]]
+path = "/api/v1"
+methods = ["GET", "POST"]
+rate_limit = 100
+
+[[endpoints]]
+path = "/api/v2"
+methods = ["GET", "POST", "PUT", "DELETE"]
+rate_limit = 200
+
+[[features]]
+name = "authentication"
+enabled = true
+priority = 1
+
+[[features]]
+name = "rate_limiting"
+enabled = true
+priority = 2
+
+[[features]]
+name = "caching"
+enabled = false
+priority = 3
+```
+
+```go config.go (Generated)
+package config
+
+type EndpointsItem struct {
+	Methods   []string
+	Path      string
+	RateLimit int64
+}
+
+type FeaturesItem struct {
+	Enabled  bool
+	Name     string
+	Priority int64
+}
+
+var (
+	Endpoints = []EndpointsItem{
+		{
+			Methods:   []string{"GET", "POST"},
+			Path:      "/api/v1",
+			RateLimit: 100,
+		},
+		{
+			Methods:   []string{"GET", "POST", "PUT", "DELETE"},
+			Path:      "/api/v2",
+			RateLimit: 200,
+		},
+	}
+	Features = []FeaturesItem{
+		{
+			Enabled:  true,
+			Name:     "authentication",
+			Priority: 1,
+		},
+		{
+			Enabled:  true,
+			Name:     "rate_limiting",
+			Priority: 2,
+		},
+		{
+			Enabled:  false,
+			Name:     "caching",
+			Priority: 3,
+		},
+	}
+)
+```
+
+</CodeGroup>
+
+### Using Array of Tables
+
+```go main.go
+package main
+
+import (
+	"fmt"
+	"yourapp/config"
+)
+
+func main() {
+	// Iterate over endpoints
+	for _, endpoint := range config.Endpoints {
+		fmt.Printf("Configuring %s endpoint\n", endpoint.Path)
+		fmt.Printf("  Methods: %v\n", endpoint.Methods)
+		fmt.Printf("  Rate limit: %d req/min\n", endpoint.RateLimit)
+	}
+
+	// Filter enabled features
+	for _, feature := range config.Features {
+		if feature.Enabled {
+			fmt.Printf("Enabling %s (priority: %d)\n", 
+				feature.Name, feature.Priority)
+		}
+	}
+}
+```
+
+Output:
+```
+Configuring /api/v1 endpoint
+  Methods: [GET POST]
+  Rate limit: 100 req/min
+Configuring /api/v2 endpoint
+  Methods: [GET POST PUT DELETE]
+  Rate limit: 200 req/min
+Enabling authentication (priority: 1)
+Enabling rate_limiting (priority: 2)
+```
+
+## Deep Nesting
+
+Create hierarchical configurations with multiple nesting levels.
+
+<CodeGroup>
+
+```toml config.toml
+[app]
+name = "myservice"
+version = "1.0.0"
+
+[app.logging]
+level = "info"
+file = "/var/log/app.log"
+format = "json"
+
+[app.logging.rotation]
+max_size = 100
+max_age = 30
+compress = true
+```
+
+```go config.go (Generated)
+type AppConfig struct {
+	Logging AppLoggingConfig
+	Name    string
+	Version string
+}
+
+type AppLoggingConfig struct {
+	File     string
+	Format   string
+	Level    string
+	Rotation AppLoggingRotationConfig
+}
+
+type AppLoggingRotationConfig struct {
+	Compress bool
+	MaxAge   int64
+	MaxSize  int64
+}
+
+var App = AppConfig{
+	Logging: AppLoggingConfig{
+		File:   "/var/log/app.log",
+		Format: "json",
+		Level:  "info",
+		Rotation: AppLoggingRotationConfig{
+			Compress: true,
+			MaxAge:   30,
+			MaxSize:  100,
+		},
+	},
+	Name:    "myservice",
+	Version: "1.0.0",
+}
+```
+
+</CodeGroup>
+
+### Accessing Nested Values
+
+```go
+// Access deeply nested configuration
+if config.App.Logging.Rotation.Compress {
+    fmt.Println("Log compression enabled")
+    fmt.Printf("Max size: %d MB\n", config.App.Logging.Rotation.MaxSize)
+    fmt.Printf("Max age: %d days\n", config.App.Logging.Rotation.MaxAge)
+}
+
+// Use for logging configuration
+logger := setupLogger(
+    config.App.Logging.Level,
+    config.App.Logging.Format,
+    config.App.Logging.File,
+)
+```
+
+## Multiple Array Types
+
+Work with arrays of different primitive types.
+
+<CodeGroup>
+
+```toml config.toml
+[service]
+name = "api"
+allowed_origins = ["https://example.com", "https://app.example.com"]
+ports = [8080, 8081, 8082]
+weights = [1.0, 2.5, 3.7]
+features = ["auth", "cache", "metrics"]
+```
+
+```go config.go (Generated)
+type ServiceConfig struct {
+	AllowedOrigins []string
+	Features       []string
+	Name           string
+	Ports          []int64
+	Weights        []float64
+}
+
+var Service = ServiceConfig{
+	AllowedOrigins: []string{"https://example.com", "https://app.example.com"},
+	Features:       []string{"auth", "cache", "metrics"},
+	Name:           "api",
+	Ports:          []int64{8080, 8081, 8082},
+	Weights:        []float64{1, 2.5, 3.7},
+}
+```
+
+</CodeGroup>
+
+### Working with Arrays
+
+```go
+// String arrays
+func setupCORS() {
+    for _, origin := range config.Service.AllowedOrigins {
+        fmt.Printf("Allowing origin: %s\n", origin)
+    }
+}
+
+// Integer arrays
+func startServers() {
+    for _, port := range config.Service.Ports {
+        go startServer(port)
+    }
+}
+
+// Float arrays (e.g., for load balancing weights)
+func configureLoadBalancer() {
+    totalWeight := 0.0
+    for _, weight := range config.Service.Weights {
+        totalWeight += weight
+    }
+    // Normalize weights...
+}
+
+// Check if feature is enabled
+func hasFeature(name string) bool {
+    for _, feature := range config.Service.Features {
+        if feature == name {
+            return true
+        }
+    }
+    return false
+}
+```
+
+## Combined Example
+
+A real-world configuration combining all features:
+
+<CodeGroup>
+
+```toml config.toml
+# Global settings
+name = "cfgx"
+
+# Server configuration
+[server]
+addr = ":8080"
+timeout = "30s"
+debug = true
+
+# Database with pooling
+[database]
+dsn = "postgres://localhost/myapp"
+max_open_conns = 25
+
+[database.pool]
+enabled = true
+max_size = 10
+
+# Cache configuration
+[cache]
+enabled = true
+ttl = "1h"
+max_entries = 10000
+outputs = ["stdout", "file"]
+
+[cache.redis]
+addr = "localhost:6379"
+db = 0
+
+# Array of API endpoints
+[[endpoints]]
+path = "/api/v1"
+methods = ["GET", "POST"]
+rate_limit = 100
+
+[[endpoints]]
+path = "/api/v2"
+methods = ["GET", "POST", "PUT", "DELETE"]
+rate_limit = 200
+```
+
+```go config.go (Generated)
+package config
+
+import "time"
+
+// All types generated...
+type ServerConfig struct { /* ... */ }
+type DatabaseConfig struct { /* ... */ }
+type CacheConfig struct { /* ... */ }
+type EndpointsItem struct { /* ... */ }
+
+// All variables ready to use
+var (
+    Name      string = "cfgx"
+    Server    = ServerConfig{...}
+    Database  = DatabaseConfig{...}
+    Cache     = CacheConfig{...}
+    Endpoints = []EndpointsItem{...}
+)
+```
+
+</CodeGroup>
+
+## Type Reference
+
+| TOML Type | Go Type | Example |
+|-----------|---------|----------|
+| String | `string` | `name = "api"` |
+| Integer | `int64` | `max_size = 100` |
+| Float | `float64` | `weight = 2.5` |
+| Boolean | `bool` | `enabled = true` |
+| Duration | `time.Duration` | `timeout = "30s"` |
+| Array of strings | `[]string` | `features = ["a", "b"]` |
+| Array of integers | `[]int64` | `ports = [80, 443]` |
+| Array of floats | `[]float64` | `weights = [1.0, 2.5]` |
+| File contents | `[]byte` | `cert = "file:cert.pem"` |
+| Table | `struct` | `[server]` |
+| Array of tables | `[]struct` | `[[endpoints]]` |
+
+## Best Practices
+
+<Tip>
+**Organizing Complex Configs**
+
+1. **Group related settings**: Use nested tables for logical grouping
+2. **Use meaningful names**: Clear names reduce the need for comments
+3. **Arrays of tables for lists**: Use `[[section]]` for repeated structures
+4. **Keep it flat when possible**: Don't nest more than 3 levels deep
+</Tip>
+
+<Warning>
+**Common Pitfalls**
+
+- **Don't mix `[section]` and `[[section]]`**: They create different types
+- **Array element types must match**: All elements must be same type
+- **Keys are case-sensitive in TOML**: Use consistent casing
+</Warning>
+
+## Pattern: Feature Flags
+
+Use arrays of tables for feature flag configuration:
+
+```toml
+[[features]]
+name = "new_ui"
+enabled = true
+rollout_percentage = 50
+allowed_users = ["user1@example.com", "user2@example.com"]
+
+[[features]]
+name = "beta_api"
+enabled = false
+rollout_percentage = 0
+allowed_users = []
+```
+
+Implement feature checks:
+
+```go
+func isFeatureEnabled(name string, userEmail string) bool {
+    for _, feature := range config.Features {
+        if feature.Name == name && feature.Enabled {
+            // Check if user is in allowed list
+            for _, allowed := range feature.AllowedUsers {
+                if allowed == userEmail {
+                    return true
+                }
+            }
+            // Check rollout percentage
+            if rolloutCheck(userEmail, feature.RolloutPercentage) {
+                return true
+            }
+        }
+    }
+    return false
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Web Server Config" icon="server" href="/examples/web-server">
+    Configure HTTP servers with timeouts and TLS
+  </Card>
+  <Card title="Database Config" icon="database" href="/examples/database-config">
+    Database connections with connection pooling
+  </Card>
+</CardGroup>

@@ -1,0 +1,278 @@
+---
+title: Database Configuration
+description: Configure database connections with connection pooling and lifecycle management
+---
+
+## Overview
+
+This example shows how to configure a database connection with:
+- Connection string (DSN)
+- Connection pool settings
+- Connection lifecycle management
+- Nested configuration structures
+
+## Complete Example
+
+<CodeGroup>
+
+```toml config.toml
+[database]
+dsn = "postgres://localhost/myapp"
+max_open_conns = 25
+max_idle_conns = 5
+conn_max_lifetime = "5m"
+
+[database.pool]
+enabled = true
+min_size = 2
+max_size = 10
+```
+
+```go config.go (Generated)
+package config
+
+import "time"
+
+type DatabaseConfig struct {
+	ConnMaxLifetime time.Duration
+	Dsn             string
+	MaxIdleConns    int64
+	MaxOpenConns    int64
+	Pool            DatabasePoolConfig
+}
+
+type DatabasePoolConfig struct {
+	Enabled bool
+	MaxSize int64
+	MinSize int64
+}
+
+var Database = DatabaseConfig{
+	ConnMaxLifetime: 5 * time.Minute,
+	Dsn:             "postgres://localhost/myapp",
+	MaxIdleConns:    5,
+	MaxOpenConns:    25,
+	Pool: DatabasePoolConfig{
+		Enabled: true,
+		MaxSize: 10,
+		MinSize: 2,
+	},
+}
+```
+
+</CodeGroup>
+
+## Usage with database/sql
+
+Use the generated configuration with Go's standard `database/sql` package:
+
+```go main.go
+package main
+
+import (
+	"database/sql"
+	"log"
+	"yourapp/config"
+
+	_ "github.com/lib/pq" // PostgreSQL driver
+)
+
+func main() {
+	// Open database connection
+	db, err := sql.Open("postgres", config.Database.Dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	// Configure connection pool
+	db.SetMaxOpenConns(int(config.Database.MaxOpenConns))
+	db.SetMaxIdleConns(int(config.Database.MaxIdleConns))
+	db.SetConnMaxLifetime(config.Database.ConnMaxLifetime)
+
+	// Verify connection
+	if err := db.Ping(); err != nil {
+		log.Fatal(err)
+	}
+
+	log.Println("Database connected successfully")
+}
+```
+
+## Key Features Demonstrated
+
+### Nested Configuration
+
+The `[database.pool]` section creates a nested struct:
+
+```toml
+[database]
+dsn = "postgres://localhost/myapp"
+
+[database.pool]  # Nested under database
+enabled = true
+min_size = 2
+```
+
+Generates:
+
+```go
+type DatabaseConfig struct {
+	Dsn  string
+	Pool DatabasePoolConfig  // Nested struct
+}
+
+type DatabasePoolConfig struct {
+	Enabled bool
+	MinSize int64
+}
+```
+
+Access nested values with dot notation:
+
+```go
+if config.Database.Pool.Enabled {
+	// Use pooling settings
+	minConns := config.Database.Pool.MinSize
+	maxConns := config.Database.Pool.MaxSize
+}
+```
+
+### Snake Case to Camel Case
+
+cfgx automatically converts naming conventions:
+
+| TOML (snake_case) | Go (CamelCase) |
+|-------------------|----------------|
+| `max_open_conns` | `MaxOpenConns` |
+| `max_idle_conns` | `MaxIdleConns` |
+| `conn_max_lifetime` | `ConnMaxLifetime` |
+| `database.pool` | `Database.Pool` |
+
+### Duration Management
+
+Connection lifetime is parsed as a `time.Duration`:
+
+```toml
+conn_max_lifetime = "5m"
+```
+
+Becomes:
+
+```go
+ConnMaxLifetime: 5 * time.Minute
+```
+
+Perfect for use with `sql.DB.SetConnMaxLifetime()`.
+
+## Multi-Database Example
+
+You can define multiple database configurations:
+
+```toml config.toml
+[database_primary]
+dsn = "postgres://primary.db.local/myapp"
+max_open_conns = 25
+max_idle_conns = 5
+
+[database_replica]
+dsn = "postgres://replica.db.local/myapp"
+max_open_conns = 50
+max_idle_conns = 10
+
+[database_cache]
+dsn = "postgres://cache.db.local/cache"
+max_open_conns = 10
+max_idle_conns = 2
+```
+
+Generates separate variables:
+
+```go
+var DatabasePrimary = DatabasePrimaryConfig{...}
+var DatabaseReplica = DatabaseReplicaConfig{...}
+var DatabaseCache = DatabaseCacheConfig{...}
+```
+
+## Connection Pool Best Practices
+
+<Tip>
+**Recommended Pool Sizes**
+
+- **MaxOpenConns**: `(number of cores * 2) + effective_spindle_count`
+- **MaxIdleConns**: Same as MaxOpenConns or slightly lower
+- **ConnMaxLifetime**: 5-15 minutes to handle load balancer timeouts
+
+For a typical web application on a 4-core machine:
+- MaxOpenConns: 10-25
+- MaxIdleConns: 5-10
+- ConnMaxLifetime: 5m
+</Tip>
+
+<Warning>
+**Don't Set MaxOpenConns Too High**
+
+Each open connection consumes database resources. Setting this too high can overwhelm your database server. Start conservative and increase based on monitoring.
+</Warning>
+
+## Example with Redis Cache
+
+Combine database and cache configurations:
+
+<CodeGroup>
+
+```toml config.toml
+[database]
+dsn = "postgres://localhost/myapp"
+max_open_conns = 25
+max_idle_conns = 5
+conn_max_lifetime = "5m"
+
+[cache]
+enabled = true
+ttl = "1h"
+max_entries = 10000
+
+[cache.redis]
+addr = "localhost:6379"
+password = ""
+db = 0
+```
+
+```go config.go (Generated)
+type DatabaseConfig struct {
+	ConnMaxLifetime time.Duration
+	Dsn             string
+	MaxIdleConns    int64
+	MaxOpenConns    int64
+}
+
+type CacheConfig struct {
+	Enabled    bool
+	MaxEntries int64
+	Redis      CacheRedisConfig
+	Ttl        time.Duration
+}
+
+type CacheRedisConfig struct {
+	Addr     string
+	Db       int64
+	Password string
+}
+
+var Database = DatabaseConfig{...}
+var Cache = CacheConfig{...}
+```
+
+</CodeGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Web Server Config" icon="server" href="/examples/web-server">
+    Configure HTTP servers with timeouts and TLS
+  </Card>
+  <Card title="Complex Structures" icon="layer-group" href="/examples/complex-structures">
+    Work with arrays of tables and nested configurations
+  </Card>
+</CardGroup>

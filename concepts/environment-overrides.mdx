@@ -1,0 +1,505 @@
+---
+title: Environment Overrides
+description: Override configuration values with environment variables
+---
+
+Environment variable overrides allow you to change configuration values without modifying TOML files or recompiling your application. The behavior differs between static and getter modes.
+
+## Overview
+
+cfgx supports environment variable overrides through the `--enable-env` flag. The behavior depends on which generation mode you're using:
+
+- **Static mode + env**: Overrides applied at **generation time** (values baked into binary)
+- **Getter mode + env**: Overrides checked at **runtime** (dynamic behavior)
+
+## Environment Variable Format
+
+Environment variables follow the pattern: `CONFIG_<SECTION>_<KEY>`
+
+### Top-Level Keys
+
+```toml
+name = "myapp"
+```
+
+Environment variable: `CONFIG_NAME`
+
+```bash
+export CONFIG_NAME=production-app
+```
+
+### Nested Configuration
+
+```toml
+[server]
+addr = ":8080"
+
+[server.tls]
+enabled = true
+```
+
+Environment variables:
+- `CONFIG_SERVER_ADDR`
+- `CONFIG_SERVER_TLS_ENABLED`
+
+```bash
+export CONFIG_SERVER_ADDR=":9090"
+export CONFIG_SERVER_TLS_ENABLED=false
+```
+
+### Naming Rules
+
+- Prefix: `CONFIG_`
+- Sections and keys: uppercase with underscores
+- Nested paths: joined with underscores
+
+**Examples:**
+
+| TOML Path | Environment Variable |
+|-----------|---------------------|
+| `name` | `CONFIG_NAME` |
+| `server.addr` | `CONFIG_SERVER_ADDR` |
+| `database.pool.max_size` | `CONFIG_DATABASE_POOL_MAX_SIZE` |
+| `cache.redis.password` | `CONFIG_CACHE_REDIS_PASSWORD` |
+
+## Static Mode with Environment Overrides
+
+In static mode, environment variables are applied **at generation time**, meaning the overridden values are baked into the compiled binary.
+
+### How It Works
+
+1. cfgx reads the TOML file
+2. Checks for environment variables matching config keys
+3. Overrides TOML values with env var values
+4. Generates Go code with the overridden values
+
+### Example
+
+**config.toml:**
+```toml
+[server]
+addr = ":8080"
+debug = false
+
+[database]
+dsn = "postgres://localhost/dev"
+```
+
+**Generate with overrides:**
+```bash
+export CONFIG_SERVER_ADDR=":9090"
+export CONFIG_DATABASE_DSN="postgres://prod-server/app"
+
+cfgx generate --in config.toml --out config/config.go --enable-env
+```
+
+**Generated code:**
+```go
+var (
+    Server = ServerConfig{
+        Addr:  ":9090",        // Overridden!
+        Debug: false,
+    }
+    Database = DatabaseConfig{
+        Dsn: "postgres://prod-server/app",  // Overridden!
+    }
+)
+```
+
+<Warning>
+In static mode, overrides happen at **build time**. The compiled binary contains the overridden values and cannot be changed at runtime.
+</Warning>
+
+### Use Cases for Static Mode + Env
+
+- **Build-time environment selection**: Different binaries for dev/staging/prod
+- **CI/CD pipelines**: Inject environment-specific values during build
+- **Container builds**: Bake config into image layers
+
+```bash
+# Build for production
+CONFIG_DATABASE_DSN="postgres://prod/db" \
+CONFIG_SERVER_ADDR=":443" \
+go generate && go build
+```
+
+## Getter Mode with Environment Overrides
+
+In getter mode, environment variables are checked **at runtime** via `os.Getenv()` calls in the generated code.
+
+### How It Works
+
+1. cfgx generates getter methods (not variables)
+2. Each getter checks `os.Getenv()` first
+3. If env var is set, parse and return its value
+4. Otherwise, return the default from TOML
+
+### Example
+
+**config.toml:**
+```toml
+[server]
+addr = ":8080"
+debug = false
+
+[database]
+dsn = "postgres://localhost/dev"
+max_conns = 10
+```
+
+**Generate getter mode:**
+```bash
+cfgx generate --in config.toml --out config/config.go --mode getter --enable-env
+```
+
+**Generated code:**
+```go
+type serverConfig struct{}
+
+func (serverConfig) Addr() string {
+    if v := os.Getenv("CONFIG_SERVER_ADDR"); v != "" {
+        return v
+    }
+    return ":8080"
+}
+
+func (serverConfig) Debug() bool {
+    if v := os.Getenv("CONFIG_SERVER_DEBUG"); v != "" {
+        if b, err := strconv.ParseBool(v); err == nil {
+            return b
+        }
+    }
+    return false
+}
+
+type databaseConfig struct{}
+
+func (databaseConfig) Dsn() string {
+    if v := os.Getenv("CONFIG_DATABASE_DSN"); v != "" {
+        return v
+    }
+    return "postgres://localhost/dev"
+}
+
+func (databaseConfig) MaxConns() int64 {
+    if v := os.Getenv("CONFIG_DATABASE_MAX_CONNS"); v != "" {
+        if i, err := strconv.ParseInt(v, 10, 64); err == nil {
+            return i
+        }
+    }
+    return 10
+}
+
+var (
+    Server   serverConfig
+    Database databaseConfig
+)
+```
+
+**Usage at runtime:**
+```bash
+# Same binary, different environments
+CONFIG_DATABASE_DSN="postgres://prod/db" ./app
+CONFIG_DATABASE_DSN="postgres://staging/db" ./app
+```
+
+<Tip>
+Getter mode is perfect for:
+- Containerized applications
+- 12-factor apps
+- Kubernetes ConfigMaps/Secrets
+- Deploy once, configure anywhere
+</Tip>
+
+### Type Conversion
+
+Getter mode handles type conversion automatically:
+
+**String:**
+```go
+if v := os.Getenv("CONFIG_SERVER_ADDR"); v != "" {
+    return v
+}
+```
+
+**Integer:**
+```go
+if v := os.Getenv("CONFIG_SERVER_PORT"); v != "" {
+    if i, err := strconv.ParseInt(v, 10, 64); err == nil {
+        return i
+    }
+}
+```
+
+**Boolean:**
+```go
+if v := os.Getenv("CONFIG_SERVER_DEBUG"); v != "" {
+    if b, err := strconv.ParseBool(v); err == nil {
+        return b
+    }
+}
+```
+
+**Duration:**
+```go
+if v := os.Getenv("CONFIG_SERVER_TIMEOUT"); v != "" {
+    if d, err := time.ParseDuration(v); err == nil {
+        return d
+    }
+}
+```
+
+**Float:**
+```go
+if v := os.Getenv("CONFIG_RATE_LIMIT"); v != "" {
+    if f, err := strconv.ParseFloat(v, 64); err == nil {
+        return f
+    }
+}
+```
+
+<Note>
+If type conversion fails, the getter returns the default TOML value (fail-safe behavior).
+</Note>
+
+## Supported Types
+
+Environment variable overrides work with most types:
+
+| Type | Static Mode | Getter Mode | Example Value |
+|------|-------------|-------------|--------------|
+| String | ✅ | ✅ | `"hello"` |
+| Integer | ✅ | ✅ | `"42"` |
+| Float | ✅ | ✅ | `"3.14"` |
+| Boolean | ✅ | ✅ | `"true"`, `"false"`, `"1"`, `"0"` |
+| Duration | ✅ | ✅ | `"30s"`, `"5m"`, `"2h"` |
+| Arrays (primitives) | ✅ (comma-sep) | ❌ | `"a,b,c"` |
+| Nested structs | ✅ (per field) | ✅ (per field) | N/A |
+| Arrays of structs | ❌ | ❌ | N/A |
+
+### Array Support
+
+In **static mode**, arrays can be overridden with comma-separated values:
+
+```toml
+[service]
+features = ["auth", "cache"]
+```
+
+```bash
+export CONFIG_SERVICE_FEATURES="auth,cache,metrics,logging"
+cfgx generate --in config.toml --out config/config.go --enable-env
+```
+
+In **getter mode**, arrays cannot be overridden via environment variables (limitation).
+
+### File References
+
+In **getter mode**, file references (`file:` prefix) can be overridden at runtime:
+
+**config.toml:**
+```toml
+[server]
+cert = "file:certs/dev.crt"
+```
+
+**Generated getter:**
+```go
+func (serverConfig) Cert() []byte {
+    // Check for file path override
+    if path := os.Getenv("CONFIG_SERVER_CERT"); path != "" {
+        if data, err := os.ReadFile(path); err == nil {
+            return data
+        }
+    }
+    // Return embedded default
+    return []byte{0x2d, 0x2d, /* ... */}
+}
+```
+
+**Runtime override:**
+```bash
+CONFIG_SERVER_CERT=/etc/ssl/prod.crt ./app
+```
+
+<Tip>
+This is perfect for secrets management - embed a dev certificate, override with production cert path at runtime.
+</Tip>
+
+## Comparison Table
+
+<Tabs>
+  <Tab title="Static Mode">
+    **When overrides happen:** Generation time (build time)
+
+    **How it works:**
+    1. Read TOML file
+    2. Check environment variables
+    3. Override TOML values
+    4. Generate Go code with overridden values
+
+    **Result:** Values baked into binary
+
+    **Use cases:**
+    - Build different binaries per environment
+    - CI/CD with environment injection
+    - Container image layers
+
+    **Pros:**
+    - No runtime overhead
+    - Config visible in binary
+
+    **Cons:**
+    - Need separate builds per environment
+    - Can't change after compilation
+  </Tab>
+  <Tab title="Getter Mode">
+    **When overrides happen:** Runtime (every getter call)
+
+    **How it works:**
+    1. Generate getter methods
+    2. Each method calls `os.Getenv()`
+    3. Parse and return env var value if set
+    4. Otherwise return TOML default
+
+    **Result:** Dynamic runtime behavior
+
+    **Use cases:**
+    - Same binary, multiple environments
+    - Docker/Kubernetes deployments
+    - Configuration with secrets
+    - 12-factor apps
+
+    **Pros:**
+    - Single binary for all environments
+    - Runtime configuration changes
+    - Secrets never in binary
+
+    **Cons:**
+    - Small runtime overhead (env lookups)
+    - Arrays not supported
+  </Tab>
+</Tabs>
+
+## Best Practices
+
+### 1. Use Getter Mode for Secrets
+
+```toml
+[database]
+dsn = "postgres://localhost/dev"  # Safe default
+
+[api]
+key = "dev-key-12345"  # Safe default
+```
+
+At runtime:
+```bash
+CONFIG_DATABASE_DSN="postgres://user:secret@prod/db" \
+CONFIG_API_KEY="prod-secret-key" \
+./app
+```
+
+Secrets never appear in source code or compiled binary.
+
+### 2. Provide Safe Defaults
+
+Always provide working defaults in TOML:
+
+```toml
+[server]
+addr = ":8080"  # Works for local dev
+debug = true    # Safe for development
+
+[database]
+dsn = "postgres://localhost/dev_db"  # Local database
+```
+
+### 3. Document Required Overrides
+
+Create a `.env.example` file:
+
+```bash .env.example
+# Production configuration
+CONFIG_SERVER_ADDR=":443"
+CONFIG_SERVER_DEBUG=false
+CONFIG_DATABASE_DSN=postgres://user:pass@prod-host/db
+CONFIG_API_KEY=your-api-key-here
+```
+
+### 4. Validate Environment Variables
+
+In your application code:
+
+```go
+func main() {
+    // Getter mode - values retrieved at runtime
+    dsn := config.Database.Dsn()
+    if dsn == "postgres://localhost/dev" {
+        log.Warn("Using default development database!")
+    }
+    
+    apiKey := config.Api.Key()
+    if strings.HasPrefix(apiKey, "dev-") {
+        log.Fatal("Production requires CONFIG_API_KEY")
+    }
+}
+```
+
+### 5. Use Static Mode for Build-Time Selection
+
+Makefile example:
+
+```makefile
+.PHONY: build-dev build-prod
+
+build-dev:
+	go generate && go build -o app-dev
+
+build-prod:
+	CONFIG_SERVER_ADDR=":443" \
+	CONFIG_SERVER_DEBUG=false \
+	go generate && go build -o app-prod
+```
+
+## Kubernetes Integration
+
+Getter mode works seamlessly with Kubernetes ConfigMaps and Secrets:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  CONFIG_SERVER_ADDR: ":8080"
+  CONFIG_DATABASE_DSN: "postgres://db-service/app"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secrets
+type: Opaque
+stringData:
+  CONFIG_API_KEY: "secret-key-here"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  template:
+    spec:
+      containers:
+      - name: app
+        image: myapp:latest
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secrets
+```
+
+<Warning>
+Never commit `.env` files with real secrets to version control. Use `.env.example` for documentation only.
+</Warning>

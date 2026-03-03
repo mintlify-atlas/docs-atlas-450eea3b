@@ -1,0 +1,577 @@
+---
+title: File Embedding
+description: Embed certificates, keys, and other files directly into your Go binary
+---
+
+The `file:` prefix in TOML values allows you to embed file contents directly into the generated Go code as byte arrays. This is useful for certificates, keys, templates, and other binary data.
+
+## Basic Usage
+
+Add the `file:` prefix to any string value in your TOML:
+
+```toml config.toml
+[server]
+cert = "file:certs/server.crt"
+key = "file:certs/server.key"
+```
+
+Generate code:
+
+```bash
+cfgx generate --in config.toml --out config/config.go
+```
+
+The files are read at generation time and embedded as `[]byte` in the output:
+
+```go config/config.go
+type ServerConfig struct {
+    Cert []byte
+    Key  []byte
+}
+
+var Server = ServerConfig{
+    Cert: []byte{
+        0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x42, 0x45, 0x47, 0x49, 0x4e, 0x20, 0x43,
+        0x45, 0x52, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x45, 0x2d, 0x2d,
+        // ... rest of certificate ...
+        0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x45, 0x4e, 0x44, 0x20, 0x43, 0x45, 0x52,
+    },
+    Key: []byte{
+        0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x42, 0x45, 0x47, 0x49, 0x4e, 0x20, 0x50,
+        // ... rest of key ...
+    },
+}
+```
+
+## How It Works
+
+1. **Detection**: cfgx detects strings starting with `file:`
+2. **Path resolution**: File paths are resolved relative to the TOML file's directory
+3. **Reading**: File is read at generation time
+4. **Embedding**: Contents are embedded as hex byte array literals
+5. **Type mapping**: The TOML string becomes a Go `[]byte` field
+
+## File Path Resolution
+
+Paths are resolved relative to the input TOML file's directory:
+
+```
+project/
+├── config/
+│   ├── config.toml
+│   └── certs/
+│       ├── server.crt
+│       └── server.key
+└── cmd/
+    └── main.go
+```
+
+**config/config.toml:**
+```toml
+[server]
+cert = "file:certs/server.crt"  # Relative to config/
+key = "file:certs/server.key"
+```
+
+**Generation:**
+```bash
+cfgx generate --in config/config.toml --out config/config.go
+```
+
+The tool looks for:
+- `config/certs/server.crt`
+- `config/certs/server.key`
+
+## Generated Format
+
+Files are embedded as hex byte arrays with 12 bytes per line for readability:
+
+```go
+Cert: []byte{
+    0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x42, 0x45, 0x47, 0x49, 0x4e, 0x20, 0x43,
+    0x45, 0x52, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x45, 0x2d, 0x2d,
+    0x2d, 0x2d, 0x2d, 0x0a, 0x4d, 0x49, 0x49, 0x44, 0x58, 0x54, 0x43, 0x43,
+    // ...
+},
+```
+
+<Note>
+The format uses 12 bytes per line (72 characters) to keep code readable while minimizing line count.
+</Note>
+
+## Common Use Cases
+
+### TLS Certificates
+
+Embed development certificates for HTTPS:
+
+```toml
+[server]
+addr = ":8443"
+cert = "file:certs/server.crt"
+key = "file:certs/server.key"
+ca = "file:certs/ca.crt"
+```
+
+```go
+import (
+    "crypto/tls"
+    "yourapp/config"
+)
+
+func main() {
+    cert, err := tls.X509KeyPair(config.Server.Cert, config.Server.Key)
+    if err != nil {
+        log.Fatal(err)
+    }
+    
+    tlsConfig := &tls.Config{
+        Certificates: []tls.Certificate{cert},
+    }
+    
+    server := &http.Server{
+        Addr:      config.Server.Addr,
+        TLSConfig: tlsConfig,
+    }
+    
+    log.Fatal(server.ListenAndServeTLS("", ""))
+}
+```
+
+<Tip>
+Embedding certificates is perfect for development and testing. For production, use getter mode with runtime overrides.
+</Tip>
+
+### HTML Templates
+
+```toml
+[email]
+welcome_template = "file:templates/welcome.html"
+reset_template = "file:templates/reset.html"
+```
+
+```go
+import (
+    "html/template"
+    "yourapp/config"
+)
+
+func sendWelcomeEmail(to string) error {
+    tmpl, err := template.New("welcome").Parse(string(config.Email.WelcomeTemplate))
+    if err != nil {
+        return err
+    }
+    // ... use template ...
+}
+```
+
+### SQL Migrations
+
+```toml
+[migrations]
+init_schema = "file:migrations/001_init.sql"
+add_users = "file:migrations/002_users.sql"
+```
+
+### API Fixtures
+
+```toml
+[test]
+sample_response = "file:fixtures/api_response.json"
+test_data = "file:fixtures/test_data.json"
+```
+
+### Binary Assets
+
+```toml
+[assets]
+logo = "file:assets/logo.png"
+favicon = "file:assets/favicon.ico"
+```
+
+## File Size Limits
+
+By default, cfgx limits embedded files to **1 MB** to prevent accidentally embedding large files.
+
+### Default Limit (1 MB)
+
+```bash
+cfgx generate --in config.toml --out config/config.go
+```
+
+Attempting to embed a 2 MB file:
+```
+Error: file certs/large.crt exceeds max size 1048576 bytes (actual: 2097152 bytes)
+```
+
+### Custom Limit
+
+Use `--max-file-size` to set a custom limit (in bytes):
+
+```bash
+# Allow up to 5 MB
+cfgx generate --in config.toml --out config/config.go --max-file-size 5242880
+```
+
+### Programmatic API
+
+```go
+import "github.com/gomantics/cfgx"
+
+opts := &cfgx.GenerateOptions{
+    InputFile:   "config.toml",
+    OutputFile:  "config/config.go",
+    MaxFileSize: 5 * cfgx.DefaultMaxFileSize, // 5 MB
+}
+
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    log.Fatal(err)
+}
+```
+
+<Warning>
+Large embedded files increase binary size and compilation time. Consider using external files or `embed` package for very large assets.
+</Warning>
+
+## Error Handling
+
+cfgx validates all file references at generation time:
+
+### File Not Found
+
+```toml
+[server]
+cert = "file:missing.crt"
+```
+
+```
+Error: file not found: config/missing.crt (referenced in config)
+```
+
+### File Too Large
+
+```toml
+[data]
+large_file = "file:data/10mb.bin"
+```
+
+```
+Error: file data/10mb.bin exceeds max size 1048576 bytes (actual: 10485760 bytes)
+```
+
+### Permission Denied
+
+```
+Error: failed to read file certs/private.key: permission denied
+```
+
+<Note>
+All file validation happens at generation time, not at runtime. If generation succeeds, the file contents are guaranteed to be embedded.
+</Note>
+
+## Getter Mode Integration
+
+In getter mode, embedded files can be overridden at runtime:
+
+**config.toml:**
+```toml
+[server]
+cert = "file:certs/dev.crt"
+```
+
+**Generate getter mode:**
+```bash
+cfgx generate --in config.toml --out config/config.go --mode getter
+```
+
+**Generated code:**
+```go
+func (serverConfig) Cert() []byte {
+    // Check for file path override
+    if path := os.Getenv("CONFIG_SERVER_CERT"); path != "" {
+        if data, err := os.ReadFile(path); err == nil {
+            return data
+        }
+    }
+    // Return embedded default
+    return []byte{
+        0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x42, 0x45, 0x47,
+        // ... embedded dev certificate ...
+    }
+}
+```
+
+**Runtime override:**
+```bash
+# Use production certificate
+CONFIG_SERVER_CERT=/etc/ssl/prod.crt ./app
+```
+
+<Tip>
+This pattern is powerful:
+- Embed development/test certificates for easy local development
+- Override with production certificates at runtime via environment variables
+- No secrets in source code or binary
+</Tip>
+
+## vs Go embed Package
+
+cfgx file embedding vs Go's `embed` package:
+
+<Tabs>
+  <Tab title="cfgx file: Prefix">
+    **Advantages:**
+    - Configuration-driven (TOML)
+    - Works with any Go version
+    - Type-safe in generated code
+    - Size limits enforced
+    - Environment variable overrides (getter mode)
+
+    **Disadvantages:**
+    - Must regenerate code when files change
+    - Files embedded at generation time
+    - Limited to files referenced in TOML
+
+    **Best for:**
+    - Configuration files
+    - Certificates and keys
+    - Small assets tied to configuration
+    - Development defaults with runtime overrides
+  </Tab>
+  <Tab title="Go embed Package">
+    **Advantages:**
+    - Native Go feature (1.16+)
+    - Automatic rebuild when files change
+    - Can embed entire directories
+    - Pattern matching support
+    - No generation step
+
+    **Disadvantages:**
+    - Requires Go 1.16+
+    - Less type-safe ([]byte or string)
+    - No configuration integration
+    - No runtime overrides
+
+    **Best for:**
+    - Static assets (HTML, CSS, JS)
+    - Templates
+    - Large file collections
+    - Directory trees
+  </Tab>
+</Tabs>
+
+## Best Practices
+
+### 1. Use for Development, Override for Production
+
+Embed safe development files, override in production:
+
+```toml
+[server]
+cert = "file:certs/dev-localhost.crt"
+key = "file:certs/dev-localhost.key"
+```
+
+Production deployment:
+```bash
+CONFIG_SERVER_CERT=/etc/letsencrypt/live/example.com/fullchain.pem \
+CONFIG_SERVER_KEY=/etc/letsencrypt/live/example.com/privkey.pem \
+./app
+```
+
+### 2. Keep Files Small
+
+Use file embedding for:
+- ✅ Certificates (< 10 KB)
+- ✅ API keys (< 1 KB)
+- ✅ Small templates (< 100 KB)
+- ✅ Test fixtures (< 100 KB)
+
+Avoid embedding:
+- ❌ Large media files (> 1 MB)
+- ❌ Datasets (> 1 MB)
+- ❌ Complete website assets
+
+### 3. Organize Files Near Config
+
+```
+config/
+├── config.toml
+├── certs/
+│   ├── dev.crt
+│   └── dev.key
+└── templates/
+    └── email.html
+```
+
+### 4. Document File Requirements
+
+Add comments in TOML:
+
+```toml
+[server]
+# Development certificate for localhost
+# Production: override with CONFIG_SERVER_CERT env var
+cert = "file:certs/localhost.crt"
+key = "file:certs/localhost.key"
+```
+
+### 5. Version Control Considerations
+
+**DO commit:**
+- Development/test certificates
+- Public keys
+- Sample/template files
+
+**DON'T commit:**
+- Production certificates
+- Private keys for production
+- Secrets or credentials
+
+Use `.gitignore`:
+```gitignore
+# Don't commit production certs
+config/certs/prod-*
+config/certs/*.key
+
+# Allow dev certs
+!config/certs/dev-*
+```
+
+### 6. Testing Different Certificates
+
+Use multiple TOML files:
+
+```toml config.dev.toml
+[server]
+cert = "file:certs/dev.crt"
+```
+
+```toml config.test.toml
+[server]
+cert = "file:certs/test.crt"
+```
+
+```bash
+# Generate different configs
+cfgx generate --in config.dev.toml --out config/dev.go
+cfgx generate --in config.test.toml --out config/test.go
+```
+
+## Security Considerations
+
+<Warning>
+**Important Security Notes:**
+
+1. Embedded files are visible in the compiled binary
+2. Use `strings` command to extract text from binaries
+3. Never embed production secrets or private keys
+4. Use getter mode + environment variables for sensitive data
+5. Rotate certificates regularly
+</Warning>
+
+### Checking Embedded Content
+
+```bash
+# View embedded strings in binary
+strings ./app | grep "BEGIN CERTIFICATE"
+strings ./app | grep "BEGIN PRIVATE KEY"
+```
+
+### Safe Pattern for Secrets
+
+```toml
+# Embed safe development values
+[api]
+key = "dev-key-not-secret"
+
+[database]
+password = "dev-password-123"
+```
+
+Production:
+```bash
+CONFIG_API_KEY="$VAULT_API_KEY" \
+CONFIG_DATABASE_PASSWORD="$VAULT_DB_PASS" \
+./app
+```
+
+## Complete Example
+
+**Project structure:**
+```
+project/
+├── config/
+│   ├── config.toml
+│   └── certs/
+│       ├── dev-server.crt
+│       └── dev-server.key
+├── cmd/app/
+│   └── main.go
+└── Makefile
+```
+
+**config/config.toml:**
+```toml
+[server]
+addr = ":8443"
+timeout = "30s"
+cert = "file:certs/dev-server.crt"
+key = "file:certs/dev-server.key"
+```
+
+**Makefile:**
+```makefile
+generate:
+	cfgx generate --in config/config.toml --out config/config.go --mode getter
+
+build: generate
+	go build -o app ./cmd/app
+
+run-dev: build
+	./app
+
+run-prod: build
+	CONFIG_SERVER_CERT=/etc/ssl/prod.crt \
+	CONFIG_SERVER_KEY=/etc/ssl/prod.key \
+	./app
+```
+
+**cmd/app/main.go:**
+```go
+package main
+
+import (
+    "crypto/tls"
+    "log"
+    "net/http"
+    "yourapp/config"
+)
+
+func main() {
+    // Load certificate (embedded or from env var)
+    cert, err := tls.X509KeyPair(
+        config.Server.Cert(),
+        config.Server.Key(),
+    )
+    if err != nil {
+        log.Fatal("Failed to load certificate:", err)
+    }
+    
+    tlsConfig := &tls.Config{
+        Certificates: []tls.Certificate{cert},
+    }
+    
+    server := &http.Server{
+        Addr:      config.Server.Addr(),
+        TLSConfig: tlsConfig,
+    }
+    
+    log.Printf("Starting HTTPS server on %s", config.Server.Addr())
+    log.Fatal(server.ListenAndServeTLS("", ""))
+}
+```
+
+Now you can:
+- **Development**: `make run-dev` (uses embedded certs)
+- **Production**: `make run-prod` (uses external certs via env vars)

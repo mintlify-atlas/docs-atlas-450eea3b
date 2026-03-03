@@ -1,0 +1,85 @@
+---
+title: Installation
+description: Install cfgx and verify your setup
+---
+
+## Requirements
+
+- Go 1.21 or later
+- A Go project with `go.mod` initialized
+
+## Install cfgx
+
+Install the latest version of cfgx using `go install`:
+
+```bash
+go install github.com/gomantics/cfgx/cmd/cfgx@latest
+```
+
+This installs the `cfgx` command-line tool to your `$GOPATH/bin` directory.
+
+<Note>
+Make sure `$GOPATH/bin` is in your `PATH` so you can run `cfgx` from anywhere.
+</Note>
+
+## Verify Installation
+
+Verify that cfgx is installed correctly:
+
+```bash
+cfgx --version
+```
+
+You should see the installed version number.
+
+## Available Commands
+
+The cfgx CLI provides several commands:
+
+<CodeGroup>
+```bash generate
+cfgx generate --in config.toml --out config/config.go
+```
+
+```bash watch
+cfgx watch --in config.toml --out config/config.go
+```
+
+```bash diff
+cfgx diff config.dev.toml config.prod.toml
+```
+</CodeGroup>
+
+### Command Reference
+
+- `generate` - Generate Go code from a TOML configuration file
+- `watch` - Watch a TOML file for changes and regenerate automatically
+- `diff` - Compare two TOML configuration files and show differences
+
+## Alternative: go:generate
+
+For automated code generation during development, add a `go:generate` directive to your Go code:
+
+```go
+package main
+
+//go:generate cfgx generate --in config.toml --out config/config.go --pkg config
+
+func main() {
+    // Your application code
+}
+```
+
+Then run:
+
+```bash
+go generate ./...
+```
+
+This regenerates your configuration code whenever you run `go generate`.
+
+## Next Steps
+
+<Card title="Quickstart Tutorial" icon="rocket" href="/quickstart">
+  Generate your first type-safe configuration in 5 minutes
+</Card>

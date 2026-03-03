@@ -1,0 +1,543 @@
+---
+title: Build Pipeline Integration
+description: Integrating cfgx with go:generate, Makefiles, and CI/CD pipelines
+---
+
+Integrate cfgx into your build workflow to automatically regenerate configuration code when TOML files change. This guide covers integration with `go:generate`, Makefiles, build scripts, and CI/CD pipelines.
+
+## go:generate Integration
+
+The recommended approach for Go projects is using `go:generate` directives.
+
+### Basic Setup
+
+<Steps>
+  <Step title="Create a gen.go file">
+    Create a `gen.go` file in your config directory or package root:
+    
+    ```go
+    package main
+    
+    //go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config/config.toml --out config/config.go --pkg config
+    ```
+    
+    **Source example:** [example/gen.go:3](https://github.com/gomantics/cfgx/blob/main/example/gen.go:3)
+  </Step>
+
+  <Step title="Run go generate">
+    Regenerate configuration code:
+    
+    ```bash
+    go generate ./...
+    ```
+    
+    This automatically runs cfgx when you or your teammates update configuration files.
+  </Step>
+
+  <Step title="Add to .gitignore (optional)">
+    If you prefer not to commit generated code:
+    
+    ```gitignore
+    # .gitignore
+    config/config.go
+    ```
+    
+    **Note:** Committing generated code has benefits:
+    - No generation step required for `go build`
+    - Clear git diffs showing configuration changes
+    - Faster CI/CD builds
+  </Step>
+</Steps>
+
+### Multiple Configurations
+
+Generate multiple configuration variants:
+
+```go
+package main
+
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config/config.toml --out config/config.go --pkg config
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config/config.toml --out getter_config/config.go --pkg getter_config --mode getter
+```
+
+**Source example:** [example/gen.go:3-4](https://github.com/gomantics/cfgx/blob/main/example/gen.go:3)
+
+This generates:
+- `config/config.go` - Static mode for production
+- `getter_config/config.go` - Getter mode with env var support
+
+### Environment-Specific Generation
+
+Generate different environments using build tags:
+
+```go
+package config
+
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config.dev.toml --out config_dev.go --pkg config
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config.prod.toml --out config_prod.go --pkg config
+```
+
+Use build tags to select the right configuration:
+
+```go
+// config_dev.go
+//go:build dev
+
+package config
+
+// ... generated dev config ...
+```
+
+```go
+// config_prod.go
+//go:build prod
+
+package config
+
+// ... generated prod config ...
+```
+
+Build for specific environments:
+
+```bash
+go build -tags dev
+go build -tags prod
+```
+
+## Makefile Integration
+
+For projects using Make, integrate cfgx into your build targets.
+
+### Basic Makefile
+
+```makefile
+.PHONY: generate build test
+
+# Generate configuration code
+generate:
+	go generate ./...
+
+# Build with config generation
+build: generate
+	go build -o app .
+
+# Test with config generation
+test: generate
+	go test ./...
+```
+
+### Advanced Makefile
+
+Based on the cfgx project's own Makefile:
+
+```makefile
+.PHONY: build install test generate-config clean
+
+# Build binary with version info
+VERSION ?= $(shell git describe --tags --always --dirty)
+LDFLAGS = -ldflags "-X main.version=$(VERSION)"
+
+build: generate-config
+	go build $(LDFLAGS) -o app .
+
+# Install cfgx locally
+install:
+	go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+# Generate configuration
+generate-config:
+	go generate ./...
+
+# Run tests with coverage
+test: generate-config
+	go test -v ./...
+
+test-coverage: generate-config
+	go test -cover ./...
+
+# Format and vet code
+fmt:
+	go fmt ./...
+
+vet:
+	go vet ./...
+
+# Run all checks before committing
+check: fmt vet generate-config test
+
+# Clean build artifacts
+clean:
+	go clean ./...
+	rm -f app coverage.out coverage.html
+```
+
+**Source:** [Makefile](https://github.com/gomantics/cfgx/blob/main/Makefile)
+
+### Environment-Specific Targets
+
+```makefile
+.PHONY: build-dev build-staging build-prod
+
+ENV ?= dev
+
+# Generate config for specific environment
+generate-config:
+	cfgx generate --in config/config.$(ENV).toml --out config/config.go
+
+# Environment-specific builds
+build-dev: ENV=dev
+build-dev: generate-config
+	go build -o app .
+
+build-staging: ENV=staging
+build-staging: generate-config
+	go build -o app .
+
+build-prod: ENV=prod
+build-prod: generate-config
+	go build -o app .
+```
+
+Usage:
+
+```bash
+make build-dev
+make build-prod
+```
+
+## Build Script Integration
+
+For more complex build workflows, use shell scripts:
+
+### build.sh
+
+```bash
+#!/bin/bash
+set -e
+
+ENV=${1:-dev}
+echo "Building for environment: $ENV"
+
+# Install cfgx if not present
+if ! command -v cfgx &> /dev/null; then
+    echo "Installing cfgx..."
+    go install github.com/gomantics/cfgx/cmd/cfgx@latest
+fi
+
+# Generate configuration
+echo "Generating configuration..."
+cfgx generate --in "config/config.$ENV.toml" --out config/config.go --pkg config
+
+# Run tests
+echo "Running tests..."
+go test ./...
+
+# Build binary
+echo "Building binary..."
+VERSION=$(git describe --tags --always --dirty)
+go build -ldflags "-X main.version=$VERSION" -o app .
+
+echo "Build complete: ./app"
+```
+
+Usage:
+
+```bash
+./build.sh dev
+./build.sh prod
+```
+
+## CI/CD Integration
+
+### GitHub Actions
+
+```yaml
+name: Build and Test
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.21'
+    
+    - name: Install cfgx
+      run: go install github.com/gomantics/cfgx/cmd/cfgx@latest
+    
+    - name: Generate configuration
+      run: go generate ./...
+    
+    - name: Run tests
+      run: go test -v ./...
+    
+    - name: Build
+      run: go build -v .
+    
+    # Optional: Verify generated code is committed
+    - name: Check for uncommitted changes
+      run: |
+        if [[ -n $(git status -s) ]]; then
+          echo "Generated files have uncommitted changes"
+          git diff
+          exit 1
+        fi
+```
+
+### GitLab CI
+
+```yaml
+stages:
+  - generate
+  - test
+  - build
+
+variables:
+  GO_VERSION: "1.21"
+
+before_script:
+  - go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+generate:
+  stage: generate
+  script:
+    - go generate ./...
+  artifacts:
+    paths:
+      - config/*.go
+    expire_in: 1 hour
+
+test:
+  stage: test
+  dependencies:
+    - generate
+  script:
+    - go test -v ./...
+
+build:
+  stage: build
+  dependencies:
+    - generate
+  script:
+    - go build -o app .
+  artifacts:
+    paths:
+      - app
+```
+
+### Docker Multi-Stage Build
+
+```dockerfile
+# Build stage
+FROM golang:1.21 AS builder
+
+WORKDIR /app
+
+# Copy go mod files
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Install cfgx
+RUN go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+# Copy source code
+COPY . .
+
+# Generate configuration (static mode for production)
+RUN cfgx generate --in config/config.toml --out config/config.go --pkg config --mode static
+
+# Build application
+ARG VERSION=dev
+RUN go build -ldflags "-X main.version=${VERSION}" -o app .
+
+# Runtime stage
+FROM alpine:latest
+
+RUN apk --no-cache add ca-certificates
+
+WORKDIR /root/
+
+COPY --from=builder /app/app .
+
+CMD ["./app"]
+```
+
+Build with version:
+
+```bash
+docker build --build-arg VERSION=$(git describe --tags) -t myapp:latest .
+```
+
+### Docker with Environment-Specific Configs
+
+```dockerfile
+FROM golang:1.21 AS builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+RUN go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+COPY . .
+
+# Accept environment as build arg
+ARG ENV=prod
+
+# Generate environment-specific configuration
+RUN cfgx generate \
+    --in config/config.${ENV}.toml \
+    --out config/config.go \
+    --pkg config \
+    --mode static
+
+RUN go build -o app .
+
+FROM alpine:latest
+RUN apk --no-cache add ca-certificates
+WORKDIR /root/
+COPY --from=builder /app/app .
+CMD ["./app"]
+```
+
+Build for different environments:
+
+```bash
+# Development
+docker build --build-arg ENV=dev -t myapp:dev .
+
+# Production
+docker build --build-arg ENV=prod -t myapp:prod .
+```
+
+## Pre-commit Hooks
+
+Ensure generated configuration is always up to date:
+
+### Using pre-commit framework
+
+**.pre-commit-config.yaml:**
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: cfgx-generate
+        name: Generate cfgx configuration
+        entry: bash -c 'go generate ./... && git add config/*.go'
+        language: system
+        files: '\.toml$'
+        pass_filenames: false
+```
+
+Install:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+### Manual Git Hook
+
+**.git/hooks/pre-commit:**
+
+```bash
+#!/bin/bash
+
+# Check if any TOML files changed
+if git diff --cached --name-only | grep -q '\.toml$'; then
+    echo "TOML files changed, regenerating configuration..."
+    go generate ./...
+    
+    # Add regenerated files
+    git add config/*.go
+    
+    echo "Configuration regenerated successfully"
+fi
+```
+
+Make executable:
+
+```bash
+chmod +x .git/hooks/pre-commit
+```
+
+## Watch Mode for Development
+
+For rapid development, use watch mode to automatically regenerate on file changes:
+
+```bash
+cfgx watch --in config/config.toml --out config/config.go
+```
+
+See [CLI Reference - watch](/cli/watch) for details.
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use go:generate" icon="rotate">
+    Prefer `go:generate` for Go projects - it's the standard approach and works everywhere
+  </Card>
+  
+  <Card title="Commit generated code" icon="code-commit">
+    Committing generated files ensures builds work without cfgx installed
+  </Card>
+  
+  <Card title="Verify in CI" icon="circle-check">
+    Add CI checks to ensure generated code matches source TOML files
+  </Card>
+  
+  <Card title="Version your config" icon="tag">
+    Track configuration files in version control alongside code
+  </Card>
+</CardGroup>
+
+## Troubleshooting
+
+### Generated code not updating
+
+```bash
+# Force regeneration
+rm -f config/config.go
+go generate ./...
+```
+
+### go:generate not finding cfgx
+
+Use the full module path:
+
+```go
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx@latest generate --in config.toml --out config.go
+```
+
+Or install globally:
+
+```bash
+go install github.com/gomantics/cfgx/cmd/cfgx@latest
+```
+
+### CI builds failing
+
+Ensure cfgx is installed before generation:
+
+```yaml
+- name: Install cfgx
+  run: go install github.com/gomantics/cfgx/cmd/cfgx@latest
+```
+
+## Next Steps
+
+- Explore [Programmatic Usage](/guides/programmatic-usage) for custom tools
+- See [CLI Reference](/cli/generate) for all generation options
+- Learn about [Watch Mode](/cli/watch) for development

@@ -1,0 +1,571 @@
+---
+title: 'TOML Format Requirements'
+description: 'TOML syntax, conventions, and cfgx-specific features'
+---
+
+## Overview
+
+cfgx uses standard TOML (Tom's Obvious, Minimal Language) for configuration files. This page covers TOML syntax basics and cfgx-specific features like environment variable overrides and file references.
+
+## TOML Basics
+
+TOML is a simple, human-readable configuration format. Here's a quick example:
+
+```toml
+# Basic key-value pairs
+app_name = "MyApp"
+version = "1.0.0"
+port = 8080
+debug = true
+
+# Tables (nested configuration)
+[database]
+host = "localhost"
+port = 5432
+name = "myapp_db"
+
+# Nested tables
+[database.pool]
+min_connections = 5
+max_connections = 20
+
+# Arrays
+allowed_origins = [
+  "https://example.com",
+  "https://api.example.com"
+]
+```
+
+## Data Types
+
+### String
+
+```toml
+name = "My Application"
+quoted = 'single quotes work too'
+multiline = """
+Multiple lines
+of text
+"""
+```
+
+**Generated Go code:**
+```go
+const Name = "My Application"
+const Quoted = "single quotes work too"
+const Multiline = "Multiple lines\nof text\n"
+```
+
+### Integer
+
+```toml
+port = 8080
+negative = -42
+underscores = 1_000_000  # For readability
+```
+
+**Generated Go code:**
+```go
+const Port = 8080
+const Negative = -42
+const Underscores = 1000000
+```
+
+### Float
+
+```toml
+pi = 3.14159
+scientific = 1.2e-3
+```
+
+**Generated Go code:**
+```go
+const Pi = 3.14159
+const Scientific = 0.0012
+```
+
+### Boolean
+
+```toml
+enabled = true
+disabled = false
+```
+
+**Generated Go code:**
+```go
+const Enabled = true
+const Disabled = false
+```
+
+### Array
+
+```toml
+ports = [8080, 8081, 8082]
+hosts = ["localhost", "127.0.0.1"]
+mixed_not_allowed = [1, "string"]  # Error: arrays must be homogeneous
+```
+
+**Generated Go code:**
+```go
+var Ports = []int{8080, 8081, 8082}
+var Hosts = []string{"localhost", "127.0.0.1"}
+```
+
+### Table (nested object)
+
+```toml
+[database]
+host = "localhost"
+port = 5432
+```
+
+**Generated Go code:**
+```go
+type DatabaseConfig struct {
+    Host string
+    Port int
+}
+
+var Database = DatabaseConfig{
+    Host: "localhost",
+    Port: 5432,
+}
+```
+
+## Tables and Nesting
+
+### Basic tables
+
+```toml
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[database]
+host = "localhost"
+port = 5432
+```
+
+**Generated Go code:**
+```go
+type ServerConfig struct {
+    Host string
+    Port int
+}
+
+type DatabaseConfig struct {
+    Host string
+    Port int
+}
+
+var Server = ServerConfig{Host: "0.0.0.0", Port: 8080}
+var Database = DatabaseConfig{Host: "localhost", Port: 5432}
+```
+
+### Nested tables (dot notation)
+
+```toml
+[database.pool]
+min = 5
+max = 20
+
+[database.timeout]
+connect = 30
+query = 60
+```
+
+**Generated Go code:**
+```go
+type DatabasePoolConfig struct {
+    Min int
+    Max int
+}
+
+type DatabaseTimeoutConfig struct {
+    Connect int
+    Query   int
+}
+
+type DatabaseConfig struct {
+    Pool    DatabasePoolConfig
+    Timeout DatabaseTimeoutConfig
+}
+
+var Database = DatabaseConfig{
+    Pool:    DatabasePoolConfig{Min: 5, Max: 20},
+    Timeout: DatabaseTimeoutConfig{Connect: 30, Query: 60},
+}
+```
+
+### Inline tables
+
+```toml
+server = { host = "localhost", port = 8080 }
+```
+
+**Equivalent to:**
+```toml
+[server]
+host = "localhost"
+port = 8080
+```
+
+## Environment Variable Overrides
+
+cfgx supports environment variable overrides using a special syntax:
+
+```toml
+api_key = "${API_KEY}"  # Required: must be set
+api_url = "${API_URL:-https://api.example.com}"  # Optional: default if not set
+```
+
+### Required environment variables
+
+```toml
+database_password = "${DATABASE_PASSWORD}"
+```
+
+**Behavior:**
+- **Static mode:** Environment variable must be set at generation time
+- **Getter mode:** Environment variable must be set at runtime
+- **Error if missing:** Generation fails (static) or panic at runtime (getter)
+
+**Generate:**
+```bash
+DATABASE_PASSWORD=secret123 cfgx generate --in config.toml --out config.go
+```
+
+### Optional environment variables with defaults
+
+```toml
+log_level = "${LOG_LEVEL:-info}"
+api_url = "${API_URL:-https://api.example.com}"
+```
+
+**Behavior:**
+- If environment variable is set, use its value
+- If not set, use the default value after `:-`
+
+**Examples:**
+```bash
+# Use default
+cfgx generate --in config.toml --out config.go
+# log_level = "info"
+
+# Override
+LOG_LEVEL=debug cfgx generate --in config.toml --out config.go
+# log_level = "debug"
+```
+
+### Environment variable naming
+
+By default, cfgx generates environment variable names from TOML keys:
+
+```toml
+[database]
+host = "localhost"  # Can be overridden with DATABASE_HOST
+max_connections = 10  # Can be overridden with DATABASE_MAX_CONNECTIONS
+
+[api.retry]
+max_attempts = 3  # Can be overridden with API_RETRY_MAX_ATTEMPTS
+```
+
+**Rules:**
+- Convert to uppercase
+- Replace dots and underscores with underscores
+- Prefix with table names
+
+See [Environment Variables](/concepts/environment-overrides) for more details.
+
+## File References
+
+cfgx can embed file contents into configuration values using `file:` syntax:
+
+```toml
+private_key = "file:certs/private.key"
+sql_schema = "file:schema.sql"
+html_template = "file:templates/email.html"
+```
+
+**Behavior:**
+- File path is relative to the TOML file location
+- File contents are embedded at generation time
+- File must exist and be readable
+- File size must be within `--max-file-size` limit (default: 1MB)
+
+**Generated Go code:**
+```go
+const PrivateKey = "-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n"
+const SqlSchema = "CREATE TABLE users (\n  id INT PRIMARY KEY,\n  ...\n);"
+const HtmlTemplate = "<html>\n...\n</html>"
+```
+
+**Error handling:**
+```bash
+cfgx generate --in config.toml --out config.go
+```
+
+```
+Error: failed to read file "certs/private.key": no such file or directory
+```
+
+Or:
+```
+Error: file "large.sql" exceeds max size limit of 1048576 bytes
+```
+
+See [File References](/concepts/file-embedding) for more details.
+
+## Comments
+
+```toml
+# This is a comment
+app_name = "MyApp"  # Inline comment
+
+# Multi-line comments are just multiple single-line comments
+# Each line starts with #
+version = "1.0.0"
+```
+
+Comments are ignored during parsing and do not appear in generated code.
+
+## Naming Conventions
+
+### TOML keys
+
+cfgx supports both `snake_case` and `kebab-case` keys:
+
+```toml
+max_connections = 10  # Recommended: snake_case
+max-connections = 10  # Also valid: kebab-case
+```
+
+**Generated Go identifiers:**
+- `max_connections` → `MaxConnections` (PascalCase)
+- `max-connections` → `MaxConnections` (PascalCase)
+
+**Recommendation:** Use `snake_case` for consistency with Go conventions.
+
+### Reserved keywords
+
+Avoid using Go reserved keywords as TOML keys:
+
+```toml
+# Avoid
+type = "web"
+range = 100
+interface = "eth0"
+
+# Better
+service_type = "web"
+port_range = 100
+network_interface = "eth0"
+```
+
+If you must use reserved keywords, cfgx will append an underscore:
+
+```toml
+type = "web"
+```
+
+**Generated Go code:**
+```go
+const Type_ = "web"  // Underscore added to avoid collision
+```
+
+## Validation
+
+### Invalid TOML syntax
+
+```toml
+# Missing quotes
+name = MyApp  # Error: bare keys must be quoted
+
+# Duplicate keys
+port = 8080
+port = 8081  # Error: duplicate key
+
+# Type mismatch in array
+ports = [8080, "8081"]  # Error: mixed types
+```
+
+**Error messages:**
+```bash
+cfgx generate --in config.toml --out config.go
+```
+
+```
+Error: failed to parse TOML: line 2: expected value but found "MyApp"
+```
+
+### Validate before generating
+
+Use a TOML validator or the `diff` command:
+
+```bash
+# Check if TOML is valid by comparing with itself
+cfgx diff config.toml config.toml
+```
+
+If successful:
+```
+No differences found.
+```
+
+If invalid:
+```
+Error parsing config.toml: toml: line 5: expected key but got '}'
+```
+
+## Best Practices
+
+### 1. Use clear, descriptive names
+
+```toml
+# Good
+database_host = "localhost"
+max_retry_attempts = 3
+
+# Avoid
+db_h = "localhost"
+mra = 3
+```
+
+### 2. Group related settings in tables
+
+```toml
+# Good
+[database]
+host = "localhost"
+port = 5432
+name = "myapp"
+
+[database.pool]
+min_size = 5
+max_size = 20
+
+# Avoid
+database_host = "localhost"
+database_port = 5432
+database_name = "myapp"
+database_pool_min_size = 5
+database_pool_max_size = 20
+```
+
+### 3. Add comments for non-obvious values
+
+```toml
+# Connection timeout in seconds
+timeout = 30
+
+# Maximum file upload size in bytes (10MB)
+max_upload_size = 10485760
+```
+
+### 4. Use environment variables for secrets
+
+```toml
+# Good
+api_key = "${API_KEY}"
+database_password = "${DB_PASSWORD}"
+
+# Avoid (don't hardcode secrets)
+api_key = "sk_live_1234567890"
+database_password = "super_secret_password"
+```
+
+### 5. Provide defaults for optional settings
+
+```toml
+# Good
+log_level = "${LOG_LEVEL:-info}"
+api_timeout = "${API_TIMEOUT:-30}"
+
+# Avoid (required vars make config inflexible)
+log_level = "${LOG_LEVEL}"  # Must be set every time
+```
+
+### 6. Use file references for large text
+
+```toml
+# Good
+sql_migration = "file:migrations/001_initial.sql"
+html_template = "file:templates/email.html"
+
+# Avoid (hard to maintain)
+sql_migration = "CREATE TABLE users ..."  # 100 lines of SQL
+```
+
+## Example Configuration
+
+Here's a complete example demonstrating cfgx features:
+
+```toml
+# Application Configuration
+app_name = "MyApp"
+version = "1.0.0"
+
+# Server settings
+[server]
+host = "${HOST:-0.0.0.0}"
+port = "${PORT:-8080}"
+timeout = 30
+
+# Database configuration
+[database]
+host = "${DATABASE_HOST:-localhost}"
+port = 5432
+name = "myapp_db"
+username = "${DATABASE_USER}"
+password = "${DATABASE_PASSWORD}"
+
+[database.pool]
+min_connections = 5
+max_connections = 20
+
+# API keys and secrets
+[api]
+key = "${API_KEY}"
+secret = "${API_SECRET}"
+base_url = "${API_URL:-https://api.example.com}"
+
+# SSL/TLS certificates
+[tls]
+enabled = true
+cert = "file:certs/server.crt"
+key = "file:certs/server.key"
+ca = "file:certs/ca.crt"
+
+# Feature flags
+[features]
+enable_new_ui = false
+enable_analytics = true
+enable_debug_mode = "${DEBUG:-false}"
+
+# Allowed origins for CORS
+allowed_origins = [
+  "https://example.com",
+  "https://app.example.com",
+  "${EXTRA_ORIGIN:-}"
+]
+```
+
+## TOML Resources
+
+- [Official TOML Specification](https://toml.io/)
+- [TOML v1.0.0 Spec](https://toml.io/en/v1.0.0)
+- [Learn TOML in Y Minutes](https://learnxinyminutes.com/docs/toml/)
+
+## Next Steps
+
+<Card title="Environment Variables" icon="leaf" href="/concepts/environment-overrides">
+  Learn how cfgx handles environment variable overrides
+</Card>
+
+<Card title="File References" icon="file" href="/concepts/file-embedding">
+  Embed file contents in your configuration
+</Card>
+
+<Card title="Generate Command" icon="bolt" href="/cli/generate">
+  Generate type-safe Go code from TOML
+</Card>

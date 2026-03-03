@@ -1,0 +1,416 @@
+---
+title: 'Command-Line Flags'
+description: 'Complete reference for all cfgx command-line flags'
+---
+
+## Overview
+
+This page documents all flags available in cfgx commands. Flags control generation behavior, file paths, and output format.
+
+## Global Flags
+
+These flags are available across multiple commands.
+
+### --in, -i
+
+<ParamField path="--in" type="string" default="config.toml">
+  **Input TOML file path**
+  
+  Specifies the configuration file to read. Can be a relative or absolute path.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Short form:** `-i`
+</ParamField>
+
+**Examples:**
+```bash
+cfgx generate --in config.toml --out config.go
+cfgx generate -i app.toml -o app.go
+cfgx generate --in config/production.toml --out config.go
+```
+
+### --out, -o
+
+<ParamField path="--out" type="string" required>
+  **Output Go file path**
+  
+  Specifies where to write the generated Go code. Can be a relative or absolute path.
+  
+  Parent directories are created automatically if they don't exist.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Short form:** `-o`
+  
+  **Required:** Yes
+</ParamField>
+
+**Examples:**
+```bash
+cfgx generate --in config.toml --out config.go
+cfgx generate -i config.toml -o internal/config/generated.go
+cfgx generate --in app.toml --out pkg/appcfg/config.go
+```
+
+### --pkg, -p
+
+<ParamField path="--pkg" type="string">
+  **Package name**
+  
+  Sets the package name in the generated Go file.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Short form:** `-p`
+  
+  **Default:** Inferred from the output file path. If the path is `config/config.go`, the package name will be `config`. If inference fails, defaults to `config`.
+</ParamField>
+
+**Examples:**
+```bash
+# Package inferred as 'config'
+cfgx generate --in config.toml --out config/config.go
+
+# Package explicitly set to 'appcfg'
+cfgx generate --in config.toml --out config.go --pkg appcfg
+
+# Short form
+cfgx generate -i config.toml -o config.go -p myconfig
+```
+
+**Generated code:**
+```go
+package appcfg  // Uses --pkg value or inferred name
+```
+
+### --mode
+
+<ParamField path="--mode" type="string" default="static">
+  **Generation mode**
+  
+  Controls how and when configuration values are resolved.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Valid values:**
+  - `static` - Values baked in at build time (default)
+  - `getter` - Runtime environment variable overrides
+  
+  See [Generation Modes](/concepts/generation-modes) for detailed comparison.
+</ParamField>
+
+#### Static Mode (default)
+
+Values are resolved at generation time and embedded in the Go code:
+
+```bash
+cfgx generate --in config.toml --out config.go --mode static
+```
+
+**Generated code:**
+```go
+const DatabaseHost = "localhost"  // Value baked in
+```
+
+**Characteristics:**
+- Fastest runtime performance (no environment variable lookups)
+- Environment variables are evaluated once at generation time
+- Configuration is immutable after compilation
+- Best for production builds with fixed configuration
+
+#### Getter Mode
+
+Values are resolved at runtime, allowing environment variable overrides:
+
+```bash
+cfgx generate --in config.toml --out config.go --mode getter
+```
+
+**Generated code:**
+```go
+func DatabaseHost() string {
+    if v := os.Getenv("DATABASE_HOST"); v != "" {
+        return v  // Override from environment
+    }
+    return "localhost"  // Default from TOML
+}
+```
+
+**Characteristics:**
+- Supports runtime environment variable overrides
+- Slightly slower (environment variable lookup on first access)
+- Configuration can be changed without recompilation
+- Best for development and flexible deployments
+
+**Example:**
+```bash
+# Use default from TOML
+./app  # Uses "localhost"
+
+# Override at runtime
+DATABASE_HOST=prod.db.com ./app  # Uses "prod.db.com"
+```
+
+### --no-env
+
+<ParamField path="--no-env" type="boolean" default="false">
+  **Disable environment variable overrides**
+  
+  When enabled, the generated code will not include environment variable support.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Effect in static mode:** Environment variables are not evaluated during generation.
+  
+  **Effect in getter mode:** No environment variable lookup code is generated.
+</ParamField>
+
+**Examples:**
+```bash
+# Disable environment variable support
+cfgx generate --in config.toml --out config.go --no-env
+
+# Combine with getter mode (generates getters without env var checks)
+cfgx generate --in config.toml --out config.go --mode getter --no-env
+```
+
+**Without --no-env (static mode):**
+```go
+// Environment variable checked at generation time
+const DatabaseHost = "prod.db.com"  // From $DATABASE_HOST or TOML
+```
+
+**With --no-env (static mode):**
+```go
+// Environment variable ignored
+const DatabaseHost = "localhost"  // Always from TOML
+```
+
+### --max-file-size
+
+<ParamField path="--max-file-size" type="string" default="1MB">
+  **Maximum file size for file: references**
+  
+  Limits the size of files that can be embedded using `file:path/to/file` syntax in TOML values.
+  
+  **Commands:** `generate`, `watch`
+  
+  **Format:** Number followed by unit (B, KB, MB, GB, TB)
+  
+  Prevents accidentally embedding large files (like logs or databases) into your generated code.
+</ParamField>
+
+**Examples:**
+```bash
+# Default 1MB limit
+cfgx generate --in config.toml --out config.go
+
+# Allow larger files (10MB)
+cfgx generate --in config.toml --out config.go --max-file-size 10MB
+
+# Very small limit (512KB)
+cfgx generate --in config.toml --out config.go --max-file-size 512KB
+
+# Large limit for special cases (1GB)
+cfgx generate --in config.toml --out config.go --max-file-size 1GB
+```
+
+**TOML with file: reference:**
+```toml
+private_key = "file:certs/private.key"  # File must be < max-file-size
+```
+
+**Error if file too large:**
+```
+Error: file "certs/private.key" exceeds max size limit of 1048576 bytes
+```
+
+**Valid units:**
+- `B` - Bytes
+- `KB` - Kilobytes (1024 bytes)
+- `MB` - Megabytes (1024 KB)
+- `GB` - Gigabytes (1024 MB)
+- `TB` - Terabytes (1024 GB)
+
+See [File References](/concepts/file-embedding) for more details.
+
+## Watch-Specific Flags
+
+### --debounce
+
+<ParamField path="--debounce" type="integer" default="100">
+  **Debounce delay in milliseconds**
+  
+  When the watched file changes, cfgx waits this many milliseconds after the last change before regenerating. This prevents multiple rapid regenerations when files are saved.
+  
+  **Command:** `watch` only
+</ParamField>
+
+**Examples:**
+```bash
+# Default 100ms debounce
+cfgx watch --in config.toml --out config.go
+
+# Longer delay for slower editors (500ms)
+cfgx watch --in config.toml --out config.go --debounce 500
+
+# Faster response (50ms)
+cfgx watch --in config.toml --out config.go --debounce 50
+
+# No debounce (not recommended)
+cfgx watch --in config.toml --out config.go --debounce 0
+```
+
+**How debouncing works:**
+
+1. File change detected → Timer starts (100ms)
+2. Another change → Timer resets (100ms)
+3. Another change → Timer resets (100ms)
+4. No changes for 100ms → Regeneration runs
+
+**When to adjust:**
+- Increase for editors that save multiple times (e.g., Vim, Emacs)
+- Decrease for faster feedback (but may regenerate more often)
+- Keep default (100ms) for most cases
+
+## Diff-Specific Flags
+
+### --keys-only
+
+<ParamField path="--keys-only" type="boolean" default="false">
+  **Show only changed keys, not values**
+  
+  Displays a compact list of keys that differ without showing the actual values.
+  
+  **Command:** `diff` only
+  
+  Useful for privacy (avoiding printing sensitive values) or getting a quick overview.
+</ParamField>
+
+**Examples:**
+```bash
+# Show full diff with values
+cfgx diff config.dev.toml config.prod.toml
+
+# Show only keys
+cfgx diff config.dev.toml config.prod.toml --keys-only
+```
+
+**Without --keys-only:**
+```
+  database.host
+    - "localhost"     (config.dev.toml)
+    + "prod.db.com"     (config.prod.toml)
+```
+
+**With --keys-only:**
+```
+  ~ database.host
+```
+
+### --format
+
+<ParamField path="--format" type="string" default="text">
+  **Output format**
+  
+  Controls how diff results are formatted.
+  
+  **Command:** `diff` only
+  
+  **Valid values:**
+  - `text` - Human-readable format (default)
+  - `json` - Machine-readable JSON format
+</ParamField>
+
+**Examples:**
+```bash
+# Text format (default)
+cfgx diff file1.toml file2.toml
+
+# JSON format for scripts
+cfgx diff file1.toml file2.toml --format json
+
+# Process with jq
+cfgx diff file1.toml file2.toml --format json | jq '.count'
+```
+
+**Text format output:**
+```
+Differences between file1.toml and file2.toml:
+
+  database.host
+    - "localhost"     (file1.toml)
+    + "prod.db.com"     (file2.toml)
+```
+
+**JSON format output:**
+```json
+{
+  "file1": "file1.toml",
+  "file2": "file2.toml",
+  "count": 1,
+  "differences": [
+    {
+      "key": "database.host",
+      "type": "changed",
+      "value1": "localhost",
+      "value2": "prod.db.com"
+    }
+  ]
+}
+```
+
+See [cfgx diff](/cli/diff) for more details.
+
+## Flag Combinations
+
+### Development workflow
+
+Watch with getter mode for maximum flexibility:
+
+```bash
+cfgx watch --in config.toml --out config.go --mode getter --debounce 200
+```
+
+### Production build
+
+Static mode with no environment variable support:
+
+```bash
+cfgx generate --in config.prod.toml --out config.go --mode static --no-env
+```
+
+### Custom package in subdirectory
+
+```bash
+cfgx generate --in config.toml --out internal/config/app.go --pkg config
+```
+
+### Large file references
+
+Allow embedding larger files:
+
+```bash
+cfgx generate --in config.toml --out config.go --max-file-size 10MB
+```
+
+### Compare configs without showing secrets
+
+```bash
+cfgx diff config.dev.toml config.prod.toml --keys-only
+```
+
+## Next Steps
+
+<Card title="Generate Command" icon="bolt" href="/cli/generate">
+  Learn about the generate command in detail
+</Card>
+
+<Card title="Watch Command" icon="eye" href="/cli/watch">
+  Auto-regenerate code during development
+</Card>
+
+<Card title="Generation Modes" icon="gears" href="/concepts/generation-modes">
+  Understand static vs. getter mode
+</Card>

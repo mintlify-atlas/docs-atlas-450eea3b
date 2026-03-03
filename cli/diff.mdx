@@ -1,0 +1,378 @@
+---
+title: 'cfgx diff'
+description: 'Compare two TOML configuration files and highlight differences'
+---
+
+## Overview
+
+The `diff` command compares two TOML configuration files and shows what's different between them. This is useful for:
+
+- Comparing dev vs. production configurations
+- Understanding changes between base and override configs
+- Auditing configuration differences across environments
+- Debugging configuration issues
+
+```bash
+cfgx diff config.dev.toml config.prod.toml
+```
+
+## Usage
+
+```bash
+cfgx diff <file1> <file2> [flags]
+```
+
+Both file arguments are required.
+
+## Flags
+
+<ParamField path="--keys-only" type="boolean" default="false">
+  Show only the keys that differ, not their values
+  
+  Useful for getting a quick overview of what changed without seeing the actual values (helpful when configs contain sensitive data).
+</ParamField>
+
+<ParamField path="--format" type="string" default="text">
+  Output format for the diff results
+  
+  Valid values:
+  - `text` - Human-readable format with symbols and colors
+  - `json` - Machine-readable JSON output for scripting
+</ParamField>
+
+## Examples
+
+### Basic diff
+
+Compare two configuration files:
+
+```bash
+cfgx diff config.dev.toml config.prod.toml
+```
+
+Output:
+```
+Differences between config.dev.toml and config.prod.toml:
+
+  database.host
+    - "localhost"     (config.dev.toml)
+    + "db.prod.example.com"     (config.prod.toml)
+
+  database.max_connections
+    - 10     (config.dev.toml)
+    + 100     (config.prod.toml)
+
+  + api.rate_limit = 1000     (only in config.prod.toml)
+
+  - debug_mode = true     (only in config.dev.toml)
+```
+
+### Keys-only mode
+
+Show only which keys differ, without values:
+
+```bash
+cfgx diff config.dev.toml config.prod.toml --keys-only
+```
+
+Output:
+```
+Differences between config.dev.toml and config.prod.toml:
+
+  ~ database.host
+  ~ database.max_connections
+  + api.rate_limit
+  - debug_mode
+```
+
+Symbols:
+- `~` - Value changed between files
+- `+` - Key added (only in second file)
+- `-` - Key removed (only in first file)
+
+### JSON output
+
+Get machine-readable output for scripts:
+
+```bash
+cfgx diff base.toml override.toml --format json
+```
+
+Output:
+```json
+{
+  "file1": "base.toml",
+  "file2": "override.toml",
+  "count": 3,
+  "differences": [
+    {
+      "key": "database.host",
+      "type": "changed",
+      "value1": "localhost",
+      "value2": "db.example.com"
+    },
+    {
+      "key": "api.timeout",
+      "type": "added",
+      "value2": 30
+    },
+    {
+      "key": "debug",
+      "type": "removed",
+      "value1": true
+    }
+  ]
+}
+```
+
+### Processing JSON with jq
+
+Extract specific information:
+
+```bash
+# Count differences
+cfgx diff config.dev.toml config.prod.toml --format json | jq '.count'
+
+# List only added keys
+cfgx diff base.toml override.toml --format json | \
+  jq -r '.differences[] | select(.type == "added") | .key'
+
+# Show changed database settings
+cfgx diff dev.toml prod.toml --format json | \
+  jq '.differences[] | select(.key | startswith("database."))'
+```
+
+## Difference Types
+
+The diff command identifies three types of differences:
+
+### Changed
+
+Key exists in both files with different values:
+
+```
+  database.port
+    - 5432     (file1.toml)
+    + 5433     (file2.toml)
+```
+
+JSON:
+```json
+{
+  "key": "database.port",
+  "type": "changed",
+  "value1": 5432,
+  "value2": 5433
+}
+```
+
+### Added
+
+Key exists only in the second file:
+
+```
+  + feature.new_api = true     (only in file2.toml)
+```
+
+JSON:
+```json
+{
+  "key": "feature.new_api",
+  "type": "added",
+  "value2": true
+}
+```
+
+### Removed
+
+Key exists only in the first file:
+
+```
+  - legacy.setting = "old"     (only in file1.toml)
+```
+
+JSON:
+```json
+{
+  "key": "legacy.setting",
+  "type": "removed",
+  "value1": "old"
+}
+```
+
+## Nested Tables
+
+The diff command recursively compares nested tables:
+
+**base.toml:**
+```toml
+[database]
+host = "localhost"
+port = 5432
+
+[database.pool]
+min = 5
+max = 20
+```
+
+**prod.toml:**
+```toml
+[database]
+host = "prod.db.com"
+port = 5432
+
+[database.pool]
+min = 10
+max = 100
+```
+
+Output:
+```bash
+cfgx diff base.toml prod.toml
+```
+
+```
+Differences between base.toml and prod.toml:
+
+  database.host
+    - "localhost"     (base.toml)
+    + "prod.db.com"     (prod.toml)
+
+  database.pool.min
+    - 5     (base.toml)
+    + 10     (prod.toml)
+
+  database.pool.max
+    - 20     (base.toml)
+    + 100     (prod.toml)
+```
+
+## Value Formatting
+
+Values are formatted for readability:
+
+- **Strings** - Quoted: `"value"`
+- **Numbers** - Plain: `42`, `3.14`
+- **Booleans** - Plain: `true`, `false`
+- **Arrays** - Bracketed: `[1, 2, 3]`, `["a", "b"]`
+- **Tables** - Collapsed: `{...}`
+
+## Exit Codes
+
+The `diff` command always exits with code `0`, even when differences are found. This allows chaining in scripts without treating differences as errors.
+
+To fail when differences exist:
+
+```bash
+# Check if files are identical
+if cfgx diff file1.toml file2.toml | grep -q "No differences found"; then
+  echo "Files are identical"
+else
+  echo "Files differ"
+  exit 1
+fi
+```
+
+Or with JSON:
+
+```bash
+# Exit with error if differences exist
+count=$(cfgx diff file1.toml file2.toml --format json | jq '.count')
+if [ "$count" -gt 0 ]; then
+  echo "Found $count differences"
+  exit 1
+fi
+```
+
+## Error Messages
+
+### Missing arguments
+
+```
+Error: accepts 2 arg(s), received 1
+```
+
+**Solution:** Provide both file paths.
+
+### File not found
+
+```
+Error parsing config.toml: open config.toml: no such file or directory
+```
+
+**Solution:** Ensure both files exist.
+
+### Invalid TOML syntax
+
+```
+Error parsing config.toml: toml: line 5: expected key but got ']'
+```
+
+**Solution:** Fix the TOML syntax error. See [TOML Format](/cli/toml-format).
+
+### Unknown format
+
+```
+Unknown format: xml (use 'text' or 'json')
+```
+
+**Solution:** Use `--format text` or `--format json`.
+
+## Use Cases
+
+### Environment comparison
+
+Audit differences between environments:
+
+```bash
+cfgx diff config.dev.toml config.staging.toml
+cfgx diff config.staging.toml config.prod.toml
+```
+
+### Configuration validation
+
+Verify override only changes expected keys:
+
+```bash
+cfgx diff base.toml production.toml --keys-only
+```
+
+### CI/CD checks
+
+Prevent accidental production config changes:
+
+```bash
+#!/bin/bash
+# Only allow changes to specific keys
+changed_keys=$(cfgx diff main:config.prod.toml config.prod.toml \
+  --format json | jq -r '.differences[].key')
+
+for key in $changed_keys; do
+  if [[ ! $key =~ ^(version|deploy_date) ]]; then
+    echo "Error: Unexpected change to $key"
+    exit 1
+  fi
+done
+```
+
+### Documentation
+
+Generate environment comparison docs:
+
+```bash
+cfgx diff config.dev.toml config.prod.toml > docs/config-differences.txt
+```
+
+## Next Steps
+
+<Card title="TOML Format" icon="file-code" href="/cli/toml-format">
+  Learn about TOML syntax and cfgx conventions
+</Card>
+
+<Card title="Environment Configs" icon="layer-group" href="/guides/multi-environment">
+  Manage multiple environment configurations
+</Card>
+
+<Card title="Generate Command" icon="bolt" href="/cli/generate">
+  Generate Go code from TOML files
+</Card>

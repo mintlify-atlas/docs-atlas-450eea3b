@@ -1,0 +1,190 @@
+---
+title: 'cfgx version'
+description: 'Display cfgx version and build information'
+---
+
+## Overview
+
+The `version` command displays the current version of cfgx along with platform information.
+
+```bash
+cfgx version
+```
+
+## Output
+
+The command prints the version number, operating system, and architecture:
+
+```
+cfgx v1.2.3 (linux/amd64)
+```
+
+Format: `cfgx <version> (<os>/<arch>)`
+
+## Examples
+
+### Check installed version
+
+```bash
+cfgx version
+```
+
+Output:
+```
+cfgx v1.2.3 (darwin/arm64)
+```
+
+### Version in scripts
+
+Extract just the version number:
+
+```bash
+cfgx version | awk '{print $2}'
+```
+
+Output:
+```
+v1.2.3
+```
+
+### Check if version meets requirement
+
+```bash
+#!/bin/bash
+required="v1.2.0"
+installed=$(cfgx version | awk '{print $2}')
+
+if [[ "$installed" < "$required" ]]; then
+  echo "cfgx $required or higher is required (found $installed)"
+  exit 1
+fi
+```
+
+## Version Sources
+
+The version is determined from:
+
+1. **Build-time ldflags** - When installed via release binaries or `go install` with proper flags
+2. **Module version** - When installed via `go install` from a tagged version
+3. **Development version** - Shows `dev` when built from source without version information
+
+### Development builds
+
+When building from source:
+
+```bash
+go build ./cmd/cfgx
+./cfgx version
+```
+
+Output:
+```
+cfgx dev (linux/amd64)
+```
+
+### Release builds
+
+When installed via `go install` with a version tag:
+
+```bash
+go install github.com/gomantics/cfgx/cmd/cfgx@v1.2.3
+cfgx version
+```
+
+Output:
+```
+cfgx v1.2.3 (linux/amd64)
+```
+
+## Platform Information
+
+The output includes the operating system and architecture where cfgx is running:
+
+| OS | Architecture | Example |
+|----|--------------|--------|
+| Linux | amd64 | `cfgx v1.2.3 (linux/amd64)` |
+| Linux | arm64 | `cfgx v1.2.3 (linux/arm64)` |
+| macOS | amd64 | `cfgx v1.2.3 (darwin/amd64)` |
+| macOS | arm64 | `cfgx v1.2.3 (darwin/arm64)` |
+| Windows | amd64 | `cfgx v1.2.3 (windows/amd64)` |
+
+## CI/CD Integration
+
+### GitHub Actions
+
+Verify cfgx version in CI:
+
+```yaml
+steps:
+  - name: Install cfgx
+    run: go install github.com/gomantics/cfgx/cmd/cfgx@latest
+  
+  - name: Verify installation
+    run: cfgx version
+```
+
+### Docker
+
+Include version in build output:
+
+```dockerfile
+FROM golang:1.21
+RUN go install github.com/gomantics/cfgx/cmd/cfgx@latest
+RUN cfgx version
+```
+
+### Makefile
+
+Show version during build:
+
+```makefile
+.PHONY: version
+version:
+	@cfgx version
+
+.PHONY: build
+build: version
+	cfgx generate --in config.toml --out config/config.go
+	go build -o app ./cmd/app
+```
+
+## Troubleshooting
+
+### Version shows 'dev'
+
+**Problem:** Version shows `dev` instead of a version number.
+
+**Cause:** cfgx was built from source without version information.
+
+**Solution:**
+- Install from a tagged release: `go install github.com/gomantics/cfgx/cmd/cfgx@v1.2.3`
+- Or use a release binary from GitHub
+
+### Command not found
+
+**Problem:** `cfgx: command not found`
+
+**Cause:** cfgx is not installed or not in your PATH.
+
+**Solution:**
+```bash
+# Install cfgx
+go install github.com/gomantics/cfgx/cmd/cfgx@latest
+
+# Ensure $GOPATH/bin is in your PATH
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+## Next Steps
+
+<Card title="Installation" icon="download" href="/installation">
+  Install or upgrade cfgx to the latest version
+</Card>
+
+<Card title="Generate Command" icon="bolt" href="/cli/generate">
+  Start generating type-safe configuration code
+</Card>
+
+<Card title="CLI Reference" icon="terminal" href="/cli/generate">
+  Explore all available commands
+</Card>

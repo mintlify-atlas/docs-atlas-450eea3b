@@ -1,0 +1,179 @@
+---
+title: "GenerateFromFile"
+description: "Generate Go code from a TOML configuration file"
+---
+
+## Function Signature
+
+```go
+func GenerateFromFile(opts *GenerateOptions) error
+```
+
+## Description
+
+`GenerateFromFile` generates Go code from a TOML file and writes it to the output file. This is the main entry point for file-based generation and is recommended for most use cases.
+
+The function:
+1. Reads the input TOML file
+2. Optionally applies environment variable overrides (in static mode)
+3. Generates type-safe Go code
+4. Creates the output directory if needed
+5. Writes the generated code to the output file
+
+## Parameters
+
+<ParamField path="opts" type="*GenerateOptions" required>
+  Configuration options for code generation. See [GenerateOptions](/api/types#generateoptions) for all available fields.
+</ParamField>
+
+## Return Value
+
+Returns an `error` if:
+- Options parameter is `nil`
+- Output file path is empty
+- Input file cannot be read
+- TOML parsing fails
+- Environment variable override application fails (when enabled)
+- Code generation fails
+- Output directory cannot be created
+- Output file cannot be written
+
+Returns `nil` on success.
+
+## Examples
+
+### Basic Usage
+
+```go
+package main
+
+import (
+    "log"
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    opts := &cfgx.GenerateOptions{
+        InputFile:   "config.toml",
+        OutputFile:  "config/config.go",
+        PackageName: "config",
+    }
+    
+    if err := cfgx.GenerateFromFile(opts); err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+### With Environment Variable Support
+
+```go
+opts := &cfgx.GenerateOptions{
+    InputFile:   "config.toml",
+    OutputFile:  "config/config.go",
+    PackageName: "config",
+    EnableEnv:   true,
+}
+
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    log.Fatal(err)
+}
+```
+
+### With File Embedding
+
+```go
+opts := &cfgx.GenerateOptions{
+    InputFile:   "config.toml",
+    OutputFile:  "config/config.go",
+    PackageName: "config",
+    MaxFileSize: 5 * cfgx.DefaultMaxFileSize, // 5MB limit
+}
+
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    log.Fatal(err)
+}
+```
+
+With TOML file containing:
+```toml
+[server]
+tls_cert = "file:certs/server.crt"
+```
+
+This generates a `[]byte` field with embedded file contents.
+
+### Getter Mode with Runtime Overrides
+
+```go
+opts := &cfgx.GenerateOptions{
+    InputFile:   "config.toml",
+    OutputFile:  "config/config.go",
+    PackageName: "config",
+    EnableEnv:   true,
+    Mode:        "getter",
+}
+
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    log.Fatal(err)
+}
+```
+
+### Using go:generate Directive
+
+```go
+package main
+
+//go:generate go run github.com/gomantics/cfgx/cmd/cfgx generate --in config.toml --out config/config.go --pkg config
+
+func main() {
+    // Your application code
+}
+```
+
+## Behavior Details
+
+### Package Name Inference
+
+If `PackageName` is empty, it will be automatically inferred from the output file path.
+
+### Mode Selection
+
+- **Static mode** (default): Configuration values are baked into the generated code at build time
+- **Getter mode**: Generates getter methods that check environment variables at runtime
+
+### Environment Variable Application
+
+When `EnableEnv` is `true`:
+- In **static mode**: Environment variables are applied during generation (build-time)
+- In **getter mode**: Environment variables are checked at runtime via `os.Getenv()` calls
+
+### File Size Limits
+
+When using `file:` references:
+- Default maximum file size: 1 MB (`DefaultMaxFileSize`)
+- Override with `MaxFileSize` option
+- Files exceeding the limit will cause generation to fail
+
+## Error Handling
+
+```go
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    switch {
+    case strings.Contains(err.Error(), "failed to read input file"):
+        log.Fatalf("Cannot read TOML file: %v", err)
+    case strings.Contains(err.Error(), "failed to parse TOML"):
+        log.Fatalf("Invalid TOML syntax: %v", err)
+    case strings.Contains(err.Error(), "failed to generate code"):
+        log.Fatalf("Code generation error: %v", err)
+    default:
+        log.Fatalf("Unexpected error: %v", err)
+    }
+}
+```
+
+## See Also
+
+- [GenerateOptions](/api/types#generateoptions) - Configuration options struct
+- [Generate](/api/generate) - Programmatic generation from memory
+- [GenerateWithOptions](/api/generate-with-options) - Advanced programmatic generation

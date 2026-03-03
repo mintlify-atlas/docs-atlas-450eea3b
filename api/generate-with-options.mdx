@@ -1,0 +1,314 @@
+---
+title: "GenerateWithOptions"
+description: "Generate Go code from TOML data with full control over all options"
+---
+
+## Function Signature
+
+```go
+func GenerateWithOptions(
+    tomlData []byte,
+    packageName string,
+    enableEnv bool,
+    inputDir string,
+    maxFileSize int64,
+    mode string,
+) ([]byte, error)
+```
+
+## Description
+
+`GenerateWithOptions` generates Go code from TOML data with full options support. This is useful for programmatic usage where you have the TOML data in memory and need to control file embedding behavior and other advanced options.
+
+This function provides complete control over all generation parameters, including file embedding support that is not available in the simpler [Generate](/api/generate) function.
+
+## Parameters
+
+<ParamField path="tomlData" type="[]byte" required>
+  The TOML configuration data as a byte slice.
+</ParamField>
+
+<ParamField path="packageName" type="string" required>
+  The Go package name for the generated code. If empty, defaults to `"config"`.
+</ParamField>
+
+<ParamField path="enableEnv" type="bool" required>
+  Whether to enable environment variable override markers in generated code.
+</ParamField>
+
+<ParamField path="inputDir" type="string">
+  Directory to resolve `file:` references from. Pass an empty string to disable file embedding.
+</ParamField>
+
+<ParamField path="maxFileSize" type="int64">
+  Maximum file size in bytes for `file:` references. If `0`, defaults to `DefaultMaxFileSize` (1 MB).
+</ParamField>
+
+<ParamField path="mode" type="string">
+  Generation mode:
+  - `"static"` - Values baked at build time (default)
+  - `"getter"` - Generate getter methods with runtime env var overrides
+  
+  If empty, defaults to `"static"`.
+</ParamField>
+
+## Return Values
+
+Returns:
+- `[]byte`: The generated Go code
+- `error`: An error if generation fails, `nil` on success
+
+## Examples
+
+### Basic Usage with All Parameters
+
+```go
+package main
+
+import (
+    "log"
+    "os"
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    tomlData, err := os.ReadFile("config.toml")
+    if err != nil {
+        log.Fatal(err)
+    }
+    
+    code, err := cfgx.GenerateWithOptions(
+        tomlData,
+        "config",         // package name
+        true,             // enable env overrides
+        ".",              // input directory for file: references
+        2*1024*1024,      // 2MB max file size
+        "static",         // static mode
+    )
+    if err != nil {
+        log.Fatal(err)
+    }
+    
+    err = os.WriteFile("config/config.go", code, 0644)
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+### With File Embedding Support
+
+```go
+tomlData := []byte(`
+[server]
+addr = ":8080"
+tls_cert = "file:certs/server.crt"
+tls_key = "file:certs/server.key"
+`)
+
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "config",
+    false,
+    ".",                        // resolve file: paths from current directory
+    5*cfgx.DefaultMaxFileSize,  // 5MB limit
+    "static",
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+This will embed the contents of `certs/server.crt` and `certs/server.key` as `[]byte` fields in the generated code.
+
+### Getter Mode with Runtime Overrides
+
+```go
+tomlData := []byte(`
+[database]
+dsn = "postgres://localhost/myapp"
+max_connections = 25
+
+[redis]
+addr = "localhost:6379"
+password = ""
+`)
+
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "config",
+    true,      // enable env var support
+    "",        // no file embedding
+    0,         // default max file size
+    "getter",  // getter mode for runtime overrides
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+In getter mode, the generated code will contain methods that check environment variables at runtime:
+
+```go
+func (databaseConfig) Dsn() string {
+    if v := os.Getenv("CONFIG_DATABASE_DSN"); v != "" {
+        return v
+    }
+    return "postgres://localhost/myapp"
+}
+```
+
+### Large File Size Limit
+
+```go
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "config",
+    false,
+    "/path/to/assets",
+    50*1024*1024,  // 50MB limit for large asset files
+    "static",
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+### Minimal Configuration (No File Embedding)
+
+```go
+tomlData := []byte(`[server]
+addr = ":8080"`)
+
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "config",
+    false,
+    "",       // no input directory
+    0,        // use default
+    "static",
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+### Custom Package Name
+
+```go
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "myapp_config",  // custom package name
+    true,
+    ".",
+    cfgx.DefaultMaxFileSize,
+    "static",
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+## Mode Comparison
+
+### Static Mode
+
+Generates package-level variables with fixed values:
+
+```go
+var Server = ServerConfig{
+    Addr:    ":8080",
+    Timeout: 30 * time.Second,
+}
+```
+
+**Use when:**
+- Configuration is known at build time
+- Maximum performance is needed
+- No runtime configuration changes required
+
+### Getter Mode
+
+Generates getter methods that check environment variables:
+
+```go
+func (serverConfig) Addr() string {
+    if v := os.Getenv("CONFIG_SERVER_ADDR"); v != "" {
+        return v
+    }
+    return ":8080"
+}
+```
+
+**Use when:**
+- Configuration changes at runtime via environment variables
+- Deploying to different environments (dev, staging, prod)
+- Following 12-factor app principles
+- Managing secrets via environment variables
+
+## File Embedding Behavior
+
+### Syntax in TOML
+
+```toml
+[server]
+# File contents will be embedded as []byte
+tls_cert = "file:certs/server.crt"
+
+# Regular string value (not embedded)
+addr = ":8080"
+```
+
+### Generated Field Type
+
+When a TOML value has the `file:` prefix:
+- The generated struct field will be of type `[]byte`
+- The file contents are embedded directly in the generated code
+- Files are read relative to the `inputDir` parameter
+
+### File Size Validation
+
+If a referenced file exceeds `maxFileSize`, generation will fail with an error. This prevents accidentally embedding very large files.
+
+## Default Values
+
+| Parameter | Default if Zero/Empty |
+|-----------|----------------------|
+| `packageName` | `"config"` |
+| `maxFileSize` | `DefaultMaxFileSize` (1 MB) |
+| `mode` | `"static"` |
+| `inputDir` | `""` (file embedding disabled) |
+
+## Error Handling
+
+```go
+code, err := cfgx.GenerateWithOptions(
+    tomlData, "config", true, ".", 0, "static",
+)
+if err != nil {
+    switch {
+    case strings.Contains(err.Error(), "parse"):
+        log.Fatalf("Invalid TOML syntax: %v", err)
+    case strings.Contains(err.Error(), "file"):
+        log.Fatalf("File embedding error: %v", err)
+    case strings.Contains(err.Error(), "size"):
+        log.Fatalf("File size limit exceeded: %v", err)
+    default:
+        log.Fatalf("Generation failed: %v", err)
+    }
+}
+```
+
+## Performance Considerations
+
+- File embedding reads files during generation (not at generated code runtime)
+- Large embedded files increase generated code size
+- Use `maxFileSize` to prevent accidental embedding of large files
+- Getter mode adds minimal runtime overhead (environment variable lookup)
+
+## See Also
+
+- [GenerateFromFile](/api/generate-from-file) - Generate from a TOML file
+- [Generate](/api/generate) - Simple programmatic generation
+- [Types](/api/types) - Type definitions and constants
+- [DefaultMaxFileSize](/api/types#defaultmaxfilesize) - Default file size constant

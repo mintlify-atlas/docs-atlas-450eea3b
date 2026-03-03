@@ -1,0 +1,452 @@
+---
+title: Programmatic Usage
+description: Using the cfgx Go API for custom build tools and generators
+---
+
+While most users interact with cfgx through the CLI, the Go API provides powerful programmatic access for custom build tools, code generators, and automation workflows.
+
+## Installation
+
+Import cfgx as a library in your Go project:
+
+```bash
+go get github.com/gomantics/cfgx
+```
+
+## Core API Functions
+
+### GenerateFromFile
+
+The primary function for file-based generation:
+
+```go
+func GenerateFromFile(opts *GenerateOptions) error
+```
+
+**Source:** [cfgx.go:86](https://github.com/gomantics/cfgx/blob/main/cfgx.go:86)
+
+<Steps>
+  <Step title="Import the package">
+    ```go
+    package main
+    
+    import (
+        "log"
+        "github.com/gomantics/cfgx"
+    )
+    ```
+  </Step>
+
+  <Step title="Configure generation options">
+    ```go
+    opts := &cfgx.GenerateOptions{
+        InputFile:   "config.toml",
+        OutputFile:  "config/config.go",
+        PackageName: "config",
+        EnableEnv:   true,
+    }
+    ```
+  </Step>
+
+  <Step title="Generate the code">
+    ```go
+    if err := cfgx.GenerateFromFile(opts); err != nil {
+        log.Fatalf("Generation failed: %v", err)
+    }
+    
+    log.Println("Successfully generated config/config.go")
+    ```
+  </Step>
+</Steps>
+
+### GenerateOptions
+
+Configuration structure for code generation:
+
+```go
+type GenerateOptions struct {
+    // InputFile is the path to the input TOML file
+    InputFile string
+
+    // OutputFile is the path where the generated Go code will be written
+    OutputFile string
+
+    // PackageName is the Go package name for the generated code.
+    // If empty, it will be inferred from the output file path.
+    PackageName string
+
+    // EnableEnv enables environment variable override support
+    EnableEnv bool
+
+    // MaxFileSize is the maximum size in bytes for files referenced with "file:" prefix.
+    // If zero, defaults to DefaultMaxFileSize (1 MB).
+    MaxFileSize int64
+
+    // Mode specifies the generation mode:
+    //   "static" - values baked at build time (default)
+    //   "getter" - generate getter methods with runtime env var overrides
+    // If empty, defaults to "static".
+    Mode string
+}
+```
+
+**Source:** [cfgx.go:60-84](https://github.com/gomantics/cfgx/blob/main/cfgx.go:60)
+
+## In-Memory Generation
+
+For scenarios where you have TOML data in memory (e.g., embedded configs, dynamic generation):
+
+### Generate
+
+Basic in-memory generation:
+
+```go
+func Generate(tomlData []byte, packageName string, enableEnv bool) ([]byte, error)
+```
+
+**Source:** [cfgx.go:182](https://github.com/gomantics/cfgx/blob/main/cfgx.go:182)
+
+**Example:**
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+    "os"
+    
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    // TOML configuration as string/bytes
+    tomlData := []byte(`
+[server]
+addr = ":8080"
+timeout = "30s"
+
+[database]
+dsn = "postgres://localhost/myapp"
+max_conns = 25
+`)
+    
+    // Generate Go code
+    code, err := cfgx.Generate(tomlData, "config", true)
+    if err != nil {
+        log.Fatalf("Generation failed: %v", err)
+    }
+    
+    // Write to file
+    if err := os.WriteFile("config/config.go", code, 0644); err != nil {
+        log.Fatalf("Failed to write file: %v", err)
+    }
+    
+    fmt.Println("Successfully generated configuration code")
+}
+```
+
+### GenerateWithOptions
+
+Full-featured in-memory generation with file embedding support:
+
+```go
+func GenerateWithOptions(
+    tomlData []byte,
+    packageName string,
+    enableEnv bool,
+    inputDir string,
+    maxFileSize int64,
+    mode string,
+) ([]byte, error)
+```
+
+**Source:** [cfgx.go:199](https://github.com/gomantics/cfgx/blob/main/cfgx.go:199)
+
+**Parameters:**
+- `tomlData`: TOML configuration as bytes
+- `packageName`: Go package name (defaults to "config" if empty)
+- `enableEnv`: Enable environment variable override markers
+- `inputDir`: Directory to resolve `file:` references from (empty to disable)
+- `maxFileSize`: Maximum file size for embeddings (0 for 1MB default)
+- `mode`: "static" or "getter"
+
+**Example with file embedding:**
+
+```go
+tomlData := []byte(`
+[server]
+tls_cert = "file:certs/server.crt"
+tls_key = "file:certs/server.key"
+`)
+
+code, err := cfgx.GenerateWithOptions(
+    tomlData,
+    "config",
+    true,              // enableEnv
+    "/path/to/config", // inputDir for resolving file: references
+    5 * cfgx.DefaultMaxFileSize, // 5MB max file size
+    "static",
+)
+```
+
+## Custom Build Tools
+
+### Example: Multi-Environment Generator
+
+Generate configurations for multiple environments in a single tool:
+
+```go
+package main
+
+import (
+    "fmt"
+    "log"
+    "path/filepath"
+    
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    environments := []struct {
+        name       string
+        inputFile  string
+        outputFile string
+        mode       string
+    }{
+        {"development", "config.dev.toml", "config/dev.go", "getter"},
+        {"staging", "config.staging.toml", "config/staging.go", "static"},
+        {"production", "config.prod.toml", "config/prod.go", "static"},
+    }
+    
+    for _, env := range environments {
+        fmt.Printf("Generating %s configuration...\n", env.name)
+        
+        opts := &cfgx.GenerateOptions{
+            InputFile:   filepath.Join("configs", env.inputFile),
+            OutputFile:  env.outputFile,
+            PackageName: "config",
+            EnableEnv:   true,
+            Mode:        env.mode,
+        }
+        
+        if err := cfgx.GenerateFromFile(opts); err != nil {
+            log.Fatalf("Failed to generate %s config: %v", env.name, err)
+        }
+        
+        fmt.Printf("✓ Generated %s\n", env.outputFile)
+    }
+    
+    fmt.Println("All configurations generated successfully")
+}
+```
+
+Run as part of your build process:
+
+```bash
+go run tools/generate-configs.go
+```
+
+### Example: Dynamic Configuration Generator
+
+Generate configuration from external sources (database, API, etc.):
+
+```go
+package main
+
+import (
+    "bytes"
+    "fmt"
+    "log"
+    
+    "github.com/BurntSushi/toml"
+    "github.com/gomantics/cfgx"
+)
+
+type AppConfig struct {
+    Server struct {
+        Addr    string `toml:"addr"`
+        Timeout string `toml:"timeout"`
+    } `toml:"server"`
+    
+    Database struct {
+        DSN      string `toml:"dsn"`
+        MaxConns int    `toml:"max_conns"`
+    } `toml:"database"`
+}
+
+func main() {
+    // Fetch configuration from external source
+    config := fetchConfigFromAPI()
+    
+    // Convert to TOML
+    var buf bytes.Buffer
+    if err := toml.NewEncoder(&buf).Encode(config); err != nil {
+        log.Fatalf("Failed to encode TOML: %v", err)
+    }
+    
+    // Generate Go code
+    code, err := cfgx.Generate(buf.Bytes(), "config", true)
+    if err != nil {
+        log.Fatalf("Generation failed: %v", err)
+    }
+    
+    // Write to file or use in-memory
+    fmt.Printf("Generated %d bytes of code\n", len(code))
+}
+
+func fetchConfigFromAPI() *AppConfig {
+    // Fetch from API, database, etc.
+    return &AppConfig{
+        Server: struct {
+            Addr    string `toml:"addr"`
+            Timeout string `toml:"timeout"`
+        }{
+            Addr:    ":8080",
+            Timeout: "30s",
+        },
+        Database: struct {
+            DSN      string `toml:"dsn"`
+            MaxConns int    `toml:"max_conns"`
+        }{
+            DSN:      "postgres://localhost/myapp",
+            MaxConns: 25,
+        },
+    }
+}
+```
+
+## Testing Generated Code
+
+### Example: Validation in Tests
+
+```go
+package config_test
+
+import (
+    "os"
+    "testing"
+    
+    "github.com/gomantics/cfgx"
+)
+
+func TestGenerateConfig(t *testing.T) {
+    tomlData := []byte(`
+[server]
+addr = ":8080"
+timeout = "30s"
+`)
+    
+    code, err := cfgx.Generate(tomlData, "config", true)
+    if err != nil {
+        t.Fatalf("Generation failed: %v", err)
+    }
+    
+    if len(code) == 0 {
+        t.Error("Generated code is empty")
+    }
+    
+    // Verify package declaration
+    if !bytes.Contains(code, []byte("package config")) {
+        t.Error("Generated code missing package declaration")
+    }
+}
+
+func TestGenerateFromFile(t *testing.T) {
+    // Create temporary test files
+    tmpDir := t.TempDir()
+    inputFile := filepath.Join(tmpDir, "config.toml")
+    outputFile := filepath.Join(tmpDir, "config.go")
+    
+    // Write test TOML
+    tomlContent := []byte(`[server]
+addr = ":8080"`)
+    if err := os.WriteFile(inputFile, tomlContent, 0644); err != nil {
+        t.Fatalf("Failed to write test file: %v", err)
+    }
+    
+    // Generate
+    opts := &cfgx.GenerateOptions{
+        InputFile:   inputFile,
+        OutputFile:  outputFile,
+        PackageName: "config",
+        EnableEnv:   true,
+    }
+    
+    if err := cfgx.GenerateFromFile(opts); err != nil {
+        t.Fatalf("GenerateFromFile failed: %v", err)
+    }
+    
+    // Verify output exists
+    if _, err := os.Stat(outputFile); os.IsNotExist(err) {
+        t.Error("Output file was not created")
+    }
+}
+```
+
+## Constants and Defaults
+
+### DefaultMaxFileSize
+
+Default maximum file size for `file:` references:
+
+```go
+const DefaultMaxFileSize = 1024 * 1024 // 1 MB
+```
+
+**Source:** [cfgx.go:58](https://github.com/gomantics/cfgx/blob/main/cfgx.go:58)
+
+**Usage:**
+
+```go
+opts := &cfgx.GenerateOptions{
+    InputFile:   "config.toml",
+    OutputFile:  "config.go",
+    MaxFileSize: 5 * cfgx.DefaultMaxFileSize, // 5MB limit
+}
+```
+
+## Error Handling
+
+All API functions return descriptive errors:
+
+```go
+if err := cfgx.GenerateFromFile(opts); err != nil {
+    switch {
+    case strings.Contains(err.Error(), "failed to read input file"):
+        log.Printf("Input file not found: %v", err)
+    case strings.Contains(err.Error(), "failed to parse TOML"):
+        log.Printf("Invalid TOML syntax: %v", err)
+    case strings.Contains(err.Error(), "failed to generate code"):
+        log.Printf("Code generation error: %v", err)
+    default:
+        log.Printf("Unknown error: %v", err)
+    }
+}
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use GenerateFromFile for files" icon="file">
+    Prefer `GenerateFromFile` when working with file paths - it handles directory creation and path resolution
+  </Card>
+  
+  <Card title="Validate inputs" icon="check">
+    Always validate TOML data before generation in production tools
+  </Card>
+  
+  <Card title="Handle errors gracefully" icon="circle-exclamation">
+    Provide clear error messages to help users debug configuration issues
+  </Card>
+  
+  <Card title="Test generated code" icon="vial">
+    Include tests that verify generated code compiles and behaves correctly
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+- See [Integration Guide](/guides/integration) for build pipeline usage
+- Explore [API Reference](https://pkg.go.dev/github.com/gomantics/cfgx) on pkg.go.dev
+- Check out [Examples](https://github.com/gomantics/cfgx/tree/main/example) in the repository

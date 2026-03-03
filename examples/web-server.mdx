@@ -1,0 +1,157 @@
+---
+title: Web Server Configuration
+description: Complete example of configuring a web server with timeouts, TLS certificates, and HTTP settings
+---
+
+## Overview
+
+This example demonstrates how to configure a production-ready web server with:
+- HTTP server settings (address, timeouts)
+- TLS certificate loading from files
+- Debug mode configuration
+- Type-safe duration parsing
+
+## Complete Example
+
+<CodeGroup>
+
+```toml config.toml
+[server]
+addr = ":8080"
+timeout = "30s"
+read_timeout = "15s"
+write_timeout = "15s"
+idle_timeout = "5m"
+shutdown_timeout = "2h30m"
+max_header_bytes = 1048576
+debug = true
+cert = "file:files/cert.txt"
+```
+
+```go config.go (Generated)
+package config
+
+import "time"
+
+type ServerConfig struct {
+	Addr            string
+	Cert            []byte
+	Debug           bool
+	IdleTimeout     time.Duration
+	MaxHeaderBytes  int64
+	ReadTimeout     time.Duration
+	ShutdownTimeout time.Duration
+	Timeout         time.Duration
+	WriteTimeout    time.Duration
+}
+
+var Server = ServerConfig{
+	Addr: ":8080",
+	Cert: []byte{
+		0x2d, 0x2d, 0x2d, 0x2d, 0x2d, 0x42, 0x45, 0x47, 0x49, 0x4e, 0x20, 0x43,
+		0x45, 0x52, 0x54, 0x49, 0x46, 0x49, 0x43, 0x41, 0x54, 0x45, 0x2d, 0x2d,
+		// ... certificate bytes ...
+	},
+	Debug:           true,
+	IdleTimeout:     5 * time.Minute,
+	MaxHeaderBytes:  1048576,
+	ReadTimeout:     15 * time.Second,
+	ShutdownTimeout: 2*time.Hour + 30*time.Minute,
+	Timeout:         30 * time.Second,
+	WriteTimeout:    15 * time.Second,
+}
+```
+
+</CodeGroup>
+
+## Usage in Your Application
+
+Once generated, use the configuration directly in your HTTP server:
+
+```go main.go
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"yourapp/config"
+)
+
+func main() {
+	// Use the generated config directly
+	server := &http.Server{
+		Addr:           config.Server.Addr,
+		ReadTimeout:    config.Server.ReadTimeout,
+		WriteTimeout:   config.Server.WriteTimeout,
+		IdleTimeout:    config.Server.IdleTimeout,
+		MaxHeaderBytes: int(config.Server.MaxHeaderBytes),
+	}
+
+	log.Printf("Starting server on %s", config.Server.Addr)
+	if err := server.ListenAndServe(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+## Key Features Demonstrated
+
+### Duration Parsing
+
+cfgx automatically parses duration strings into `time.Duration`:
+
+- `"30s"` → `30 * time.Second`
+- `"5m"` → `5 * time.Minute`
+- `"2h30m"` → `2*time.Hour + 30*time.Minute`
+
+### File Loading
+
+The `file:` prefix loads file contents into byte arrays:
+
+```toml
+cert = "file:files/cert.txt"
+```
+
+Becomes:
+
+```go
+Cert: []byte{0x2d, 0x2d, 0x2d, ...}
+```
+
+### Type Safety
+
+All configuration values are strongly typed:
+- `addr` → `string`
+- `max_header_bytes` → `int64`
+- `debug` → `bool`
+- Durations → `time.Duration`
+- Certificate → `[]byte`
+
+## Production Considerations
+
+<Tip>
+**Timeout Best Practices**
+
+- **ReadTimeout**: Prevent slow-read attacks (typically 10-30s)
+- **WriteTimeout**: Ensure responses complete in reasonable time (typically 10-30s)
+- **IdleTimeout**: Clean up keep-alive connections (typically 1-5m)
+- **ShutdownTimeout**: Grace period for draining connections (typically 30s-5m)
+</Tip>
+
+<Warning>
+**Debug Mode**
+
+Always set `debug = false` in production to avoid exposing sensitive information in error responses.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Database Configuration" icon="database" href="/examples/database-config">
+    Learn how to configure database connections with pooling
+  </Card>
+  <Card title="Complex Structures" icon="layer-group" href="/examples/complex-structures">
+    Work with arrays of tables and nested configurations
+  </Card>
+</CardGroup>

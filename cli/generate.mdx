@@ -1,0 +1,175 @@
+---
+title: 'cfgx generate'
+description: 'Generate type-safe Go code from TOML configuration files'
+---
+
+## Overview
+
+The `generate` command reads a TOML configuration file and generates type-safe Go code with strongly-typed structs.
+
+```bash
+cfgx generate --in config.toml --out config/config.go
+```
+
+## Flags
+
+<ParamField path="--in" type="string" default="config.toml">
+  Input TOML configuration file to read
+  
+  Can be specified with short flag `-i`
+</ParamField>
+
+<ParamField path="--out" type="string" required>
+  Output Go file path where generated code will be written
+  
+  Can be specified with short flag `-o`
+  
+  **This flag is required.**
+</ParamField>
+
+<ParamField path="--pkg" type="string">
+  Package name for the generated Go code
+  
+  Can be specified with short flag `-p`
+  
+  **Default behavior:** Inferred from the output file path (e.g., `config/config.go` → `config` package). If inference fails, defaults to `config`.
+</ParamField>
+
+<ParamField path="--mode" type="string" default="static">
+  Generation mode that controls when values are resolved
+  
+  Valid values:
+  - `static` - Configuration values are baked in at build time. Fast runtime access with no environment variable lookup.
+  - `getter` - Configuration values support runtime environment variable overrides. Values are resolved on first access.
+  
+  See [Generation Modes](/concepts/generation-modes) for details.
+</ParamField>
+
+<ParamField path="--no-env" type="boolean" default="false">
+  Disable environment variable override support
+  
+  When enabled, the generated code will not include environment variable mapping or override logic. All values will come directly from the TOML file.
+  
+  **Note:** This flag only affects code generation in `getter` mode. In `static` mode, environment variables are already evaluated at generation time.
+</ParamField>
+
+<ParamField path="--max-file-size" type="string" default="1MB">
+  Maximum file size allowed for `file:` reference expansion
+  
+  When TOML values use `file:path/to/file.txt` syntax, cfgx reads the file contents and embeds them. This flag prevents accidentally embedding large files.
+  
+  Accepts human-readable sizes: `512KB`, `1MB`, `10MB`, `1GB`, etc.
+  
+  See [File References](/concepts/file-embedding) for more information.
+</ParamField>
+
+## Examples
+
+### Basic generation
+
+Generate code from `config.toml` into `config/config.go`:
+
+```bash
+cfgx generate --in config.toml --out config/config.go
+```
+
+Output:
+```
+Generated config/config.go
+```
+
+### Custom package name
+
+Generate code with a specific package name:
+
+```bash
+cfgx generate --in app.toml --out pkg/appcfg/config.go --pkg appcfg
+```
+
+The generated file will start with `package appcfg`.
+
+### Disable environment variables
+
+Generate code without environment variable override support:
+
+```bash
+cfgx generate --in config.toml --out config.go --no-env
+```
+
+The generated code will not check environment variables for overrides.
+
+### Getter mode for runtime flexibility
+
+Generate code that supports runtime environment variable overrides:
+
+```bash
+cfgx generate --in config.toml --out config.go --mode getter
+```
+
+This creates getter methods that check environment variables at runtime.
+
+### Custom file size limit
+
+Allow larger files when using `file:` references:
+
+```bash
+cfgx generate --in config.toml --out config.go --max-file-size 10MB
+```
+
+## Error Messages
+
+### Missing required flag
+
+```
+Error: --out flag is required
+```
+
+**Solution:** Provide the `--out` flag with a valid output path.
+
+### Invalid mode
+
+```
+Error: invalid --mode value "invalid": must be 'static' or 'getter'
+```
+
+**Solution:** Use either `--mode static` or `--mode getter`.
+
+### Invalid file size format
+
+```
+Error: invalid --max-file-size: invalid size format: XYZ
+```
+
+**Solution:** Use a valid size format like `1MB`, `512KB`, `10GB`, etc.
+
+### TOML parsing errors
+
+If the input TOML file has syntax errors:
+
+```
+Error: failed to parse TOML: line 5: expected key but got ...
+```
+
+**Solution:** Fix the syntax error in your TOML file. See [TOML Format](/cli/toml-format) for requirements.
+
+### File reference too large
+
+```
+Error: file "secrets.txt" exceeds max size limit of 1048576 bytes
+```
+
+**Solution:** Either increase `--max-file-size` or avoid embedding large files.
+
+## Next Steps
+
+<Card title="Use Generated Code" icon="code" href="/guides/basic-usage">
+  Learn how to import and use the generated configuration in your Go application
+</Card>
+
+<Card title="Watch Mode" icon="eye" href="/cli/watch">
+  Automatically regenerate code when your TOML file changes
+</Card>
+
+<Card title="Generation Modes" icon="gears" href="/concepts/generation-modes">
+  Understand the difference between static and getter modes
+</Card>

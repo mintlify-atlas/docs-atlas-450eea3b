@@ -1,0 +1,77 @@
+---
+title: "Overview"
+description: "Introduction to the cfgx Go package API"
+---
+
+## Package cfgx
+
+The `cfgx` package generates type-safe Go code from TOML configuration files, providing a clean API for generating strongly-typed configuration code with optional environment variable override support and file embedding.
+
+## Installation
+
+```bash
+go get github.com/gomantics/cfgx
+```
+
+## Import Statement
+
+```go
+import "github.com/gomantics/cfgx"
+```
+
+## Quick Start
+
+### Basic File Generation
+
+```go
+package main
+
+import (
+    "log"
+    "github.com/gomantics/cfgx"
+)
+
+func main() {
+    opts := &cfgx.GenerateOptions{
+        InputFile:   "config.toml",
+        OutputFile:  "config/config.go",
+        PackageName: "config",
+        EnableEnv:   true,
+    }
+    if err := cfgx.GenerateFromFile(opts); err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+### Programmatic Generation
+
+```go
+tomlData := []byte(`[server]
+addr = ":8080"`)
+code, err := cfgx.Generate(tomlData, "config", true)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+## Core Functions
+
+The cfgx package provides three main functions for code generation:
+
+- **[GenerateFromFile](/api/generate-from-file)** - Generate from a TOML file (recommended for most use cases)
+- **[Generate](/api/generate)** - Generate from TOML data in memory (simple programmatic usage)
+- **[GenerateWithOptions](/api/generate-with-options)** - Generate with full control over all options (advanced programmatic usage)
+
+## Key Features
+
+- **Type Safety**: Generates strongly-typed Go structs from TOML configuration
+- **Environment Variable Overrides**: Support for runtime configuration via environment variables
+- **File Embedding**: Embed file contents directly into generated code using `file:` prefix
+- **Multiple Modes**: Static mode (build-time values) or getter mode (runtime env var overrides)
+- **Zero Dependencies**: Generated code has no external dependencies
+
+## External Resources
+
+- [pkg.go.dev Documentation](https://pkg.go.dev/github.com/gomantics/cfgx)
+- [GitHub Repository](https://github.com/gomantics/cfgx)
