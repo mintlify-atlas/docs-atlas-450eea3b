@@ -1,0 +1,109 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "cfgx",
+  "projectDescription": "Type-safe configuration code generation for Go from TOML files with zero runtime dependencies",
+  "theme": "aspen",
+  "primaryColor": "#4A90E2",
+  "lightColor": "#6BA3E8",
+  "darkColor": "#2E5F8F",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/generation-modes",
+              "concepts/type-mapping",
+              "concepts/environment-overrides",
+              "concepts/file-embedding"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/basic-usage",
+              "guides/multi-environment",
+              "guides/programmatic-usage",
+              "guides/integration"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": [
+              "examples/web-server",
+              "examples/database-config",
+              "examples/complex-structures"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "CLI Reference",
+        "groups": [
+          {
+            "group": "Commands",
+            "pages": [
+              "cli/generate",
+              "cli/watch",
+              "cli/diff",
+              "cli/version"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "cli/flags",
+              "cli/toml-format"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Go Package",
+            "pages": [
+              "api/overview",
+              "api/generate-from-file",
+              "api/generate",
+              "api/generate-with-options",
+              "api/types"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Zero runtime overhead with build-time config generation",
+    "Compile-time type safety with strongly-typed Go structs",
+    "Two generation modes: static (baked values) and getter (runtime env overrides)",
+    "File embedding support for certificates and secrets",
+    "Environment variable override support",
+    "Multi-environment configuration with TOML merging",
+    "Watch mode for automatic regeneration during development",
+    "Config diff tool for comparing environments"
+  ],
+  "publicApiSurface": [
+    "cfgx generate",
+    "cfgx watch",
+    "cfgx diff",
+    "cfgx version",
+    "cfgx.GenerateFromFile()",
+    "cfgx.Generate()",
+    "cfgx.GenerateWithOptions()",
+    "cfgx.GenerateOptions",
+    "cfgx.DefaultMaxFileSize"
+  ]
+}
